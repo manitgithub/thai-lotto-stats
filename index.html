@@ -1,0 +1,923 @@
+<title>สมุดผลสลากย้อนหลัง</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* Layout: ledger book — latest draw as a ticket stub on top, then a 10×10 two-digit heat grid, then the full draw ledger */
+:root {
+  --bg: #f3f5f1;
+  --paper: #ffffff;
+  --ink: #17262b;
+  --muted: #5d6c70;
+  --line: #d9e0dc;
+  --accent: #b8322a;
+  --accent-soft: #f6dfdc;
+  --teal: #1f6f6a;
+  --heat: 31, 111, 106;
+  --f-display: "Chakra Petch", "IBM Plex Sans Thai", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans Thai", system-ui, -apple-system, sans-serif;
+  --f-num: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121a1c; --paper: #1a2427; --ink: #e6ecea; --muted: #94a3a3; --line: #2c3a3d;
+    --accent: #ff7a6b; --accent-soft: #3a2422; --teal: #5cc2b8; --heat: 92, 194, 184; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121a1c; --paper: #1a2427; --ink: #e6ecea; --muted: #94a3a3; --line: #2c3a3d;
+  --accent: #ff7a6b; --accent-soft: #3a2422; --teal: #5cc2b8; --heat: 92, 194, 184; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 28px 56px; display: grid; gap: 28px; }
+h1, h2 { font-family: var(--f-display); text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); }
+h2 { font-size: 1.25rem; }
+.sub { color: var(--muted); margin: 4px 0 0; }
+.eyebrow { font-family: var(--f-display); font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.num { font-family: var(--f-num); font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+
+/* ticket */
+.ticket {
+  background: var(--paper); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+}
+.ticket .main { padding: 22px 24px; border-right: 2px dashed var(--line); display: grid; gap: 6px; align-content: start; }
+.ticket .first { font-family: var(--f-num); font-weight: 600; font-size: clamp(2.6rem, 9vw, 4.2rem); letter-spacing: .12em; color: var(--accent); line-height: 1.1; }
+.ticket .side { padding: 22px 24px; display: grid; gap: 14px; align-content: start; }
+.prize-row { display: grid; gap: 2px; }
+.prize-row .vals { display: flex; gap: 14px; flex-wrap: wrap; font-family: var(--f-num); font-weight: 600; font-size: 1.6rem; }
+.prize-row .vals.two { color: var(--teal); font-size: 2rem; }
+.draw-date { font-family: var(--f-display); font-weight: 600; font-size: 1.05rem; }
+
+/* controls */
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.field { display: grid; gap: 4px; }
+.field label { font-size: .8rem; color: var(--muted); }
+select, input[type="search"] {
+  font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 0;
+}
+input[type="search"] { font-family: var(--f-num); width: 14ch; letter-spacing: .1em; }
+select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.count { color: var(--muted); font-size: .9rem; margin-left: auto; }
+
+/* heat grid */
+.stats { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 24px; align-items: start; }
+.heat { display: grid; grid-template-columns: 22px repeat(10, minmax(0, 1fr)); gap: 3px; }
+.heat .hd { font-family: var(--f-num); font-size: .72rem; color: var(--muted); display: grid; place-items: center; }
+.cell {
+  aspect-ratio: 1; max-width: 100%; border-radius: 4px; display: grid; place-items: center; cursor: pointer;
+  font-family: var(--f-num); font-size: clamp(.6rem, 1.6vw, .8rem); border: 1px solid transparent; color: var(--ink); background: var(--bg); padding: 0;
+}
+.cell.hot { color: #fff; }
+.cell.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.legend { display: flex; align-items: center; gap: 8px; font-size: .8rem; color: var(--muted); margin-top: 10px; }
+.legend .bar { width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--heat), .08), rgba(var(--heat), 1)); }
+.toplist { display: grid; gap: 14px; }
+.toplist ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.toplist li { display: grid; grid-template-columns: 3.2ch 1fr auto; gap: 10px; align-items: center; font-size: .9rem; }
+.toplist .b { height: 6px; border-radius: 3px; background: var(--teal); opacity: .7; }
+.toplist .n { font-family: var(--f-num); font-weight: 600; }
+.toplist .c { color: var(--muted); font-variant-numeric: tabular-nums; }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 14px; }
+
+/* table */
+.tablebox { overflow-x: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+table { width: 100%; border-collapse: collapse; min-width: 620px; }
+th, td { padding: 9px 14px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-family: var(--f-display); font-weight: 600; font-size: .8rem; color: var(--muted); position: sticky; top: 0; background: var(--paper); }
+td.f { font-family: var(--f-num); font-weight: 600; font-size: 1.05rem; letter-spacing: .08em; color: var(--accent); }
+td.t { font-family: var(--f-num); font-weight: 600; font-size: 1.05rem; color: var(--teal); }
+td .num + .num { margin-left: 10px; }
+td.dim { color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+mark { background: var(--accent-soft); color: inherit; border-radius: 3px; padding: 0 2px; }
+.more { justify-self: center; font: inherit; font-family: var(--f-display); font-weight: 600; color: var(--teal); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 8px 20px; cursor: pointer; }
+.more:hover { border-color: var(--teal); }
+.note { color: var(--muted); font-size: .85rem; max-width: 70ch; }
+.note a { color: var(--teal); }
+
+/* backtest */
+.sim-bar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; justify-content: space-between; }
+.tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--bg); border-radius: 10px; }
+.tabs button { font: inherit; font-family: var(--f-display); font-weight: 600; color: var(--muted); background: transparent; border: 0; border-radius: 7px; padding: 6px 14px; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.simtable { min-width: 860px; }
+.simtable td { vertical-align: top; }
+.simtable .sname { font-weight: 600; white-space: normal; min-width: 210px; }
+.simtable .sdesc { display: block; font-weight: 400; font-size: .82rem; color: var(--muted); }
+.simtable .r { text-align: right; font-variant-numeric: tabular-nums; }
+.simtable th.r { text-align: right; }
+.rate { font-family: var(--f-num); font-weight: 600; }
+.rate.up { color: var(--teal); }
+.rate.down { color: var(--accent); }
+.gain { color: var(--teal); font-weight: 600; }
+.loss { color: var(--accent); font-weight: 600; }
+.callout { border-left: 3px solid var(--teal); padding: 4px 0 4px 14px; display: grid; gap: 6px; }
+.callout p { margin: 0; max-width: 72ch; }
+
+.badge { display: inline-block; font-family: var(--f-body); font-size: .74rem; font-weight: 600; letter-spacing: 0; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 9px; vertical-align: middle; }
+/* per-position digits */
+.postable { min-width: 640px; }
+.postable th.c, .postable td.c { text-align: center; padding: 6px 4px; }
+.postable td.c { font-variant-numeric: tabular-nums; font-size: .9rem; }
+.postable td.c span { display: grid; place-items: center; gap: 0; min-height: 2.6em; border-radius: 6px; border: 2px solid transparent; line-height: 1.15; }
+.postable td.c span small { font-size: .68rem; opacity: .8; }
+.postable td.c span.hot { color: #fff; }
+.postable td.c span.top { border-color: var(--accent); }
+.postable td.pname { font-weight: 600; }
+.postable td.pname small { display: block; font-weight: 400; font-size: .76rem; color: var(--muted); }
+.posbest { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: end; }
+.posbest .grp { display: grid; gap: 4px; }
+/* first-prize checker */
+.otp { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.otp input {
+  width: 2.4ch; height: 2.2em; text-align: center; font-family: var(--f-num); font-weight: 600; font-size: 1.6rem;
+  color: var(--accent); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 0;
+}
+.otp input:focus { border-color: var(--teal); }
+.otp input:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.otp .more { margin-left: 6px; padding: 6px 14px; }
+@media (max-width: 400px) { .otp input { width: 2ch; font-size: 1.35rem; } }
+#check-out { display: grid; gap: 16px; }
+.cgroup { display: grid; gap: 8px; }
+.cgroup h3 { margin: 0; font-family: var(--f-display); font-size: 1rem; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.cgroup h3 small { font-family: var(--f-body); font-weight: 400; font-size: .82rem; color: var(--muted); }
+.hits { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.hit { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; min-width: 0; }
+.hit .when { font-size: .85rem; color: var(--muted); }
+.digits { display: flex; gap: 4px; }
+.dg { width: 2.1em; display: grid; justify-items: center; font-family: var(--f-num); font-weight: 600; font-size: 1.25rem; line-height: 1.2; padding: 3px 0; border-radius: 6px; background: var(--bg); }
+.dg.bad { background: var(--accent-soft); color: var(--accent); }
+.dg small { font-size: .66rem; font-weight: 500; font-family: var(--f-body); color: var(--muted); }
+.dg.bad small { color: var(--accent); }
+.hit .why { font-size: .82rem; color: var(--muted); }
+.win { border-color: var(--teal); background: rgba(var(--heat), .08); }
+.best { display: grid; gap: 10px; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; }
+.best .sub { margin: 2px 0 0; font-size: .88rem; max-width: 72ch; }
+.bestlist { display: flex; flex-wrap: wrap; gap: 10px; }
+.bestbtn { font: inherit; text-align: left; cursor: pointer; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; display: grid; gap: 2px; }
+.bestbtn:hover { border-color: var(--teal); }
+.bestbtn.first { border-color: var(--accent); }
+.bestbtn .num { font-weight: 600; font-size: 1.4rem; letter-spacing: .14em; color: var(--accent); }
+.bestbtn small { color: var(--muted); font-size: .76rem; }
+.callout-sm { margin: 0; font-size: .85rem; color: var(--muted); border-left: 3px solid var(--teal); padding-left: 10px; max-width: 80ch; }
+.callout-sm strong { color: var(--ink); }
+.sumtable { min-width: 460px; }
+.sumtable .r { text-align: right; font-variant-numeric: tabular-nums; }
+.sumtable th.r { text-align: right; }
+.sumtable .dist th { color: var(--ink); background: var(--bg); position: static; }
+.cgroup .grp { display: grid; gap: 4px; }
+/* next draw */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font: inherit; font-size: .88rem; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; cursor: pointer; }
+.chip[aria-pressed="true"] { color: var(--teal); border-color: var(--teal); background: rgba(var(--heat), .1); font-weight: 600; }
+.consensus { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.cbox { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.cnums { display: flex; flex-wrap: wrap; gap: 8px; }
+.cnum { font-family: var(--f-num); font-weight: 600; font-size: 1.35rem; letter-spacing: .05em; display: inline-flex; align-items: baseline; gap: 4px; }
+.cnum small { font-family: var(--f-body); font-size: .7rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.cnum.multi { color: var(--accent); }
+.nexttable { min-width: 680px; }
+.nexttable td { vertical-align: top; }
+.nexttable .sname { font-weight: 600; white-space: normal; min-width: 200px; }
+.nexttable .sdesc { display: block; font-weight: 400; font-size: .82rem; color: var(--muted); }
+.picks { font-family: var(--f-num); font-weight: 600; font-size: 1.05rem; white-space: normal; max-width: 220px; }
+.picks .bt { display: block; font-family: var(--f-body); font-weight: 400; font-size: .76rem; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .ticket { grid-template-columns: 1fr; }
+  .ticket .main { border-right: 0; border-bottom: 2px dashed var(--line); }
+  .stats { grid-template-columns: 1fr; }
+  .count { margin-left: 0; width: 100%; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>สมุดผลสลากกินแบ่งรัฐบาลย้อนหลัง</h1>
+    <p class="sub" id="range"></p>
+  </header>
+
+  <section class="ticket" aria-label="งวดล่าสุด">
+    <div class="main">
+      <span class="eyebrow">งวดล่าสุด</span>
+      <span class="draw-date" id="l-date"></span>
+      <span class="eyebrow" style="margin-top:8px">รางวัลที่ 1</span>
+      <span class="first" id="l-first"></span>
+    </div>
+    <div class="side">
+      <div class="prize-row"><span class="eyebrow">เลขหน้า 3 ตัว</span><div class="vals" id="l-tf"></div></div>
+      <div class="prize-row"><span class="eyebrow">เลขท้าย 3 ตัว</span><div class="vals" id="l-tl"></div></div>
+      <div class="prize-row"><span class="eyebrow">เลขท้าย 2 ตัว</span><div class="vals two" id="l-t"></div></div>
+    </div>
+  </section>
+
+  <section class="panel" id="check" aria-label="ตรวจรางวัลที่ 1">
+    <div>
+      <h2>ตรวจรางวัลที่ 1 ย้อนหลัง</h2>
+      <p class="sub">กรอกเลข 6 หลัก ระบบจะเทียบกับรางวัลที่ 1 ทุกงวด แล้วบอกว่าเคยถูกหรือเฉียดงวดไหน และผิดที่หลักไหน</p>
+    </div>
+    <div class="field">
+      <label for="mynum-0">เลขสลากของคุณ</label>
+      <div class="otp" id="mynum" role="group" aria-label="เลขสลาก 6 หลัก">
+        <input id="mynum-0" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="หลักที่ 1">
+        <input id="mynum-1" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="หลักที่ 2">
+        <input id="mynum-2" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="หลักที่ 3">
+        <input id="mynum-3" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="หลักที่ 4">
+        <input id="mynum-4" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="หลักที่ 5">
+        <input id="mynum-5" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="หลักที่ 6">
+        <button type="button" class="more" id="mynum-clear">ล้าง</button>
+      </div>
+    </div>
+    <div class="best" id="best">
+      <div>
+        <span class="eyebrow">เลข 6 หลักที่สถิติย้อนหลังดีที่สุด</span>
+        <p class="sub">คัดจากทุกเลข 000000–999999 ให้ได้ว่าถ้าถือเลขนั้นทุกงวดที่ผ่านมา จะถูกเลขหน้า 3 ตัว เลขท้าย 3 ตัว และเลขท้าย 2 ตัวรวมกันมากที่สุด กดเลขเพื่อดูรายละเอียด</p>
+      </div>
+      <div class="bestlist" id="best-list"></div>
+      <p class="callout-sm" id="best-test"></p>
+    </div>
+    <div id="check-out"></div>
+  </section>
+
+  <section class="panel" id="next" aria-label="วิเคราะห์เลขงวดหน้า">
+    <div>
+      <span class="eyebrow">วิเคราะห์เลขงวดหน้า</span>
+      <h2 id="next-date"></h2>
+      <p class="sub">เลือกสูตรที่ต้องการ ระบบจะคำนวณเลขของแต่ละสูตรจากผลงวดที่ผ่านมา พร้อมบอกว่าสูตรนั้นย้อนหลังเคยถูกกี่ %</p>
+    </div>
+    <div class="chips" id="next-chips" role="group" aria-label="เลือกสูตร"></div>
+    <div class="consensus" id="next-consensus"></div>
+    <div class="tablebox">
+      <table class="nexttable">
+        <thead><tr><th>สูตร</th><th>เลขท้าย 2 ตัว</th><th>เลขหน้า 3 ตัว</th><th>เลขท้าย 3 ตัว</th></tr></thead>
+        <tbody id="next-rows"></tbody>
+      </table>
+    </div>
+    <p class="note">ตัวเลข "ย้อนหลังถูก" คือ % งวดที่สูตรนั้นเคยถูกจากข้อมูลทั้งหมด เทียบกับโอกาสปกติ 1% สำหรับเลข 2 ตัว 1 ชุด และ 0.2% สำหรับเลข 3 ตัว 1 ชุด ทุกงวดสุ่มใหม่ สูตรจึงไม่ได้ทำให้โอกาสถูกงวดหน้าสูงขึ้น ใช้เพื่อความสนุกและประกอบการตัดสินใจเท่านั้น</p>
+  </section>
+
+  <section class="controls" aria-label="ตัวกรอง">
+    <div class="field">
+      <label for="from">ตั้งแต่ปี (พ.ศ.)</label>
+      <select id="from"></select>
+    </div>
+    <div class="field">
+      <label for="to">ถึงปี (พ.ศ.)</label>
+      <select id="to"></select>
+    </div>
+    <div class="field">
+      <label for="kindf">งวด</label>
+      <select id="kindf">
+        <option value="all">ทุกงวด</option>
+        <option value="travel">เฉพาะหวยสัญจร</option>
+        <option value="bkk">ไม่รวมหวยสัญจร</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="q">ค้นหาเลข (2, 3 หรือ 6 หลัก)</label>
+      <input type="search" id="q" inputmode="numeric" maxlength="6" placeholder="เช่น 83">
+    </div>
+    <span class="count" id="count"></span>
+  </section>
+
+  <section class="stats">
+    <div class="panel">
+      <div>
+        <h2>เลขท้าย 2 ตัว ออกบ่อยแค่ไหน</h2>
+        <p class="sub" id="heat-sub"></p>
+      </div>
+      <div class="heat" id="heat" role="grid" aria-label="ตารางความถี่เลขท้าย 2 ตัว แถวคือหลักสิบ คอลัมน์คือหลักหน่วย"></div>
+      <div class="legend"><span>น้อย</span><span class="bar"></span><span>บ่อย</span><span style="margin-left:auto">กดช่องเพื่อดูงวดที่ออกเลขนั้น</span></div>
+    </div>
+    <div class="panel toplist">
+      <div><h2>ออกบ่อยที่สุด</h2><p class="sub">ในช่วงปีที่เลือก</p></div>
+      <div><span class="eyebrow">เลขท้าย 2 ตัว</span><ol id="top2"></ol></div>
+      <div><span class="eyebrow">เลขหน้า 3 ตัว</span><ol id="top3f"></ol></div>
+      <div><span class="eyebrow">เลขท้าย 3 ตัว</span><ol id="top3l"></ol></div>
+    </div>
+  </section>
+
+  <section class="panel" id="pos" aria-label="วิเคราะห์รางวัลที่ 1 รายหลัก">
+    <div>
+      <h2>รางวัลที่ 1 แต่ละหลัก เลขอะไรออกบ่อย</h2>
+      <p class="sub" id="pos-sub"></p>
+    </div>
+    <div class="posbest" id="pos-best"></div>
+    <div class="tablebox">
+      <table class="postable">
+        <thead><tr><th>ตำแหน่ง</th><th class="c">0</th><th class="c">1</th><th class="c">2</th><th class="c">3</th><th class="c">4</th><th class="c">5</th><th class="c">6</th><th class="c">7</th><th class="c">8</th><th class="c">9</th></tr></thead>
+        <tbody id="pos-rows"></tbody>
+      </table>
+    </div>
+    <p class="note">ตัวเลขในช่องคือจำนวนครั้งที่เลขนั้นออกในตำแหน่งนั้น ช่องสีเข้มออกบ่อย ช่องที่มีกรอบแดงคือเลขที่ออกบ่อยที่สุดของหลักนั้น ถ้าสุ่มจริง แต่ละเลขควรออกประมาณ 10% ของงวด ใช้ช่วงปีและตัวกรองงวดด้านบน</p>
+  </section>
+
+  <section class="panel" id="sim" aria-label="ทดสอบสูตรย้อนหลัง">
+    <div>
+      <h2>ทดสอบสูตรย้อนหลัง</h2>
+      <p class="sub" id="sim-sub"></p>
+    </div>
+    <div class="sim-bar">
+      <div class="tabs" role="tablist" aria-label="ประเภทรางวัล">
+        <button type="button" role="tab" data-k="2" aria-selected="true">เลขท้าย 2 ตัว</button>
+        <button type="button" role="tab" data-k="3l" aria-selected="false">เลขท้าย 3 ตัว</button>
+        <button type="button" role="tab" data-k="3f" aria-selected="false">เลขหน้า 3 ตัว</button>
+      </div>
+      <div class="field">
+        <label for="mine">เลขของฉัน (ซื้อเลขเดิมทุกงวด)</label>
+        <input type="search" id="mine" inputmode="numeric" maxlength="3" placeholder="เช่น 59">
+      </div>
+    </div>
+    <div class="tablebox">
+      <table class="simtable">
+        <thead><tr><th>สูตร</th><th>ซื้อ/งวด</th><th>ถูก</th><th>ถูกจริง</th><th>ตามทฤษฎี</th><th>จ่ายค่าสลาก</th><th>ได้รางวัล</th><th>กำไร/ขาดทุน</th><th>ถูกล่าสุด</th></tr></thead>
+        <tbody id="sim-rows"></tbody>
+      </table>
+    </div>
+    <div class="callout">
+      <strong>อ่านผลอย่างไร</strong>
+      <p>การออกรางวัลแต่ละงวดสุ่มแยกจากกัน เลขที่ออกงวดก่อนไม่มีผลกับงวดถัดไป ทุกสูตรจึงมีโอกาสเท่ากับ "ตามทฤษฎี" คือ 1% ต่อเลข 2 ตัว 1 ชุด และประมาณ 0.2% ต่อเลข 3 ตัว 1 ชุด
+      ถ้าสูตรไหนย้อนหลังถูกมากกว่าทฤษฎี เป็นเพราะความบังเอิญของจำนวนงวดที่มีไม่มาก ไม่ได้แปลว่างวดหน้าจะถูกบ่อยขึ้น
+      และเงินรางวัลต่อใบน้อยกว่าที่ต้องจ่ายในระยะยาว: เลข 2 ตัวจ่ายเฉลี่ยคืน 2,000 × 1% = 20 บาทต่อใบที่ซื้อ 80 บาท</p>
+      <p class="note">คิดราคาสลากใบละ 80 บาท เงินรางวัลเลข 2 ตัว 2,000 บาท เลขหน้า/ท้าย 3 ตัว 4,000 บาทต่อใบ (อัตราปัจจุบัน) นับเฉพาะรางวัลประเภทที่เลือก เลข 3 ตัวทดสอบตั้งแต่งวด 1 ก.ย. 2558 เพราะก่อนหน้านั้นกติกาต่างออกไป ใช้ช่วงปีที่เลือกด้านบน</p>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:14px">
+    <h2>ผลทุกงวด</h2>
+    <div class="tablebox">
+      <table>
+        <thead><tr><th>งวดวันที่</th><th>รางวัลที่ 1</th><th>เลขหน้า 3 ตัว</th><th>เลขท้าย 3 ตัว</th><th>เลขท้าย 2 ตัว</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <button class="more" id="more" type="button">แสดงเพิ่ม</button>
+  </section>
+
+  <p class="note">ก่อนงวด 1 ก.ย. 2558 ยังไม่มีรางวัลเลขหน้า 3 ตัว เลขท้าย 3 ตัวมี 4 รางวัล หลังจากนั้นเป็นเลขหน้า 3 ตัว 2 รางวัลและเลขท้าย 3 ตัว 2 รางวัล
+  รายชื่องวดหวยสัญจร 41 งวด (พ.ย. 2556 – ธ.ค. 2569) รวบรวมจาก <a href="https://www.lottery.co.th/glo-travel" target="_blank" rel="noopener">lottery.co.th</a>, <a href="https://www.pptvhd36.com/news/%E0%B8%A5%E0%B8%AD%E0%B8%95%E0%B9%80%E0%B8%95%E0%B8%AD%E0%B8%A3%E0%B8%B5%E0%B9%88/197491" target="_blank" rel="noopener">PPTV</a> และ <a href="https://www.thairath.co.th/lottery/news/2975545" target="_blank" rel="noopener">ไทยรัฐ</a> ไม่มีแหล่งไหนยืนยันว่าครบทุกงวด
+  ผลรางวัลรวบรวมจาก < href="https://github.com/vicha-w/thai-lotto-archive" target="_blank" rel="noopener">thai-lotto-archive</a> (ดึงจาก sanook.com และ kapook.com) ก่อนใช้อ้างอิงเรื่องเงินรางวัลควรตรวจกับประกาศของสำนักงานสลากกินแบ่งรัฐบาลอีกครั้ง</p>
+</div>
+
+<script>
+const DATA = [{"d":"2006-12-30","f":"778584","t":"07","tl":["164","403","811","971"]},{"d":"2007-01-16","f":"838739","t":"54","tl":["263","293","803","845"]},{"d":"2007-02-01","f":"769925","t":"56","tl":["239","287","865","893"]},{"d":"2007-02-16","f":"277859","t":"95","tl":["384","607","625","979"]},{"d":"2007-03-01","f":"742425","t":"61","tl":["294","801","942","949"]},{"d":"2007-03-16","f":"876763","t":"85","tl":["001","191","350","906"]},{"d":"2007-04-01","f":"622780","t":"93","tl":["022","677","794","814"]},{"d":"2007-04-16","f":"405105","t":"63","tl":["013","522","866","987"]},{"d":"2007-05-02","f":"430374","t":"81","tl":["442","553","729","881"]},{"d":"2007-05-16","f":"232897","t":"25","tl":["585","751","858","924"]},{"d":"2007-06-01","f":"836393","t":"05","tl":["242","433","523","739"]},{"d":"2007-06-16","f":"393194","t":"41","tl":["424","589","907","989"]},{"d":"2007-07-01","f":"565151","t":"76","tl":["146","287","638","949"]},{"d":"2007-07-16","f":"527384","t":"77","tl":["105","183","334","947"]},{"d":"2007-08-01","f":"429924","t":"29","tl":["006","048","885","962"]},{"d":"2007-08-16","f":"476207","t":"93","tl":["234","236","312","424"]},{"d":"2007-09-01","f":"331810","t":"69","tl":["293","505","518","520"]},{"d":"2007-09-16","f":"499336","t":"45","tl":["247","273","604","608"]},{"d":"2007-10-01","f":"430667","t":"76","tl":["090","104","126","667"]},{"d":"2007-10-16","f":"032988","t":"48","tl":["158","663","685","846"]},{"d":"2007-11-01","f":"927907","t":"88","tl":["213","277","524","648"]},{"d":"2007-11-16","f":"562481","t":"73","tl":["130","198","752","844"]},{"d":"2007-12-01","f":"113410","t":"18","tl":["418","485","627","659"]},{"d":"2007-12-16","f":"513501","t":"96","tl":["425","432","460","702"]},{"d":"2007-12-30","f":"595411","t":"81","tl":["267","490","741","787"]},{"d":"2008-01-16","f":"556010","t":"81","tl":["413","548","942","965"]},{"d":"2008-02-01","f":"212684","t":"26","tl":["311","472","732","796"]},{"d":"2008-02-16","f":"137054","t":"80","tl":["344","512","630","892"]},{"d":"2008-03-01","f":"936685","t":"05","tl":["056","085","371","691"]},{"d":"2008-03-16","f":"074946","t":"33","tl":["077","974","085","158"]},{"d":"2008-04-01","f":"012653","t":"71","tl":["124","195","200","586"]},{"d":"2008-04-16","f":"982800","t":"64","tl":["008","043","584","802"]},{"d":"2008-05-02","f":"453011","t":"62","tl":["001","133","001","792"]},{"d":"2008-05-16","f":"329231","t":"69","tl":["193","120","355","214"]},{"d":"2008-06-01","f":"414875","t":"35","tl":["370","666","747","916"]},{"d":"2008-06-16","f":"729111","t":"75","tl":["339","345","639","870"]},{"d":"2008-07-01","f":"943671","t":"50","tl":["096","287","490","523"]},{"d":"2008-07-16","f":"257374","t":"41","tl":["344","401","486","576"]},{"d":"2008-08-01","f":"850348","t":"11","tl":["236","386","408","913"]},{"d":"2008-08-16","f":"380377","t":"36","tl":["161","445","457","744"]},{"d":"2008-09-01","f":"695993","t":"09","tl":["027","206","413","904"]},{"d":"2008-09-16","f":"012377","t":"56","tl":["378","534","557","691"]},{"d":"2008-10-01","f":"882911","t":"67","tl":["204","302","311","395"]},{"d":"2008-10-16","f":"431277","t":"98","tl":["324","526","644","648"]},{"d":"2008-11-01","f":"272028","t":"76","tl":["285","333","421","929"]},{"d":"2008-11-16","f":"002612","t":"20","tl":["068","589","824","877"]},{"d":"2008-12-01","f":"205434","t":"05","tl":["013","260","617","957"]},{"d":"2008-12-16","f":"074114","t":"25","tl":["305","715","803","959"]},{"d":"2008-12-30","f":"218596","t":"22","tl":["094","197","831","984"]},{"d":"2009-01-16","f":"743212","t":"25","tl":["266","800","842","885"]},{"d":"2009-02-01","f":"534533","t":"69","tl":["015","427","660","777"]},{"d":"2009-02-16","f":"038730","t":"93","tl":["115","434","939","961"]},{"d":"2009-03-01","f":"553091","t":"67","tl":["224","238","295","665"]},{"d":"2009-03-16","f":"268812","t":"36","tl":["063","228","424","929"]},{"d":"2009-04-01","f":"816578","t":"50","tl":["044","113","363","572"]},{"d":"2009-04-16","f":"368415","t":"33","tl":["007","179","570","954"]},{"d":"2009-05-02","f":"294452","t":"11","tl":["222","301","549","947"]},{"d":"2009-05-16","f":"111411","t":"54","tl":["362","368","838","892"]},{"d":"2009-06-01","f":"777661","t":"26","tl":["097","240","242","642"]},{"d":"2009-06-16","f":"930456","t":"15","tl":["044","125","179","954"]},{"d":"2009-07-01","f":"207542","t":"66","tl":["107","233","385","799"]},{"d":"2009-07-16","f":"000816","t":"94","tl":["005","177","356","836"]},{"d":"2009-08-01","f":"154986","t":"92","tl":["239","374","421","688"]},{"d":"2009-08-16","f":"462933","t":"96","tl":["292","577","658","843"]},{"d":"2009-09-01","f":"015865","t":"32","tl":["435","446","447","924"]},{"d":"2009-09-16","f":"202912","t":"48","tl":["166","200","353","539"]},{"d":"2009-10-01","f":"169387","t":"06","tl":["255","714","435","249"]},{"d":"2009-10-16","f":"258487","t":"00","tl":["122","135","174","226"]},{"d":"2009-11-01","f":"689140","t":"85","tl":["366","465","642","923"]},{"d":"2009-11-16","f":"055986","t":"58","tl":["072","299","536","952"]},{"d":"2009-12-01","f":"776980","t":"59","tl":["188","252","412","937"]},{"d":"2009-12-16","f":"685141","t":"05","tl":["142","524","694","775"]},{"d":"2009-12-30","f":"994304","t":"87","tl":["337","419","598","993"]},{"d":"2010-01-16","f":"073577","t":"67","tl":["413","459","646","781"]},{"d":"2010-02-01","f":"186312","t":"14","tl":["403","577","694","936"]},{"d":"2010-02-16","f":"133707","t":"03","tl":["026","137","362","985"]},{"d":"2010-03-01","f":"215227","t":"97","tl":["457","627","374","470"]},{"d":"2010-03-16","f":"364222","t":"97","tl":["229","619","756","996"]},{"d":"2010-04-01","f":"959517","t":"22","tl":["040","174","447","663"]},{"d":"2010-04-16","f":"211743","t":"96","tl":["154","285","744","811"]},{"d":"2010-05-02","f":"360371","t":"06","tl":["040","382","517","618"]},{"d":"2010-05-16","f":"480012","t":"12","tl":["008","151","293","770"]},{"d":"2010-06-01","f":"444874","t":"81","tl":["298","374","673","996"]},{"d":"2010-06-16","f":"500104","t":"73","tl":["200","628","681","816"]},{"d":"2010-07-01","f":"480239","t":"68","tl":["450","893","918","961"]},{"d":"2010-07-16","f":"180387","t":"34","tl":["024","219","309","572"]},{"d":"2010-08-01","f":"210008","t":"10","tl":["182","191","727","769"]},{"d":"2010-08-16","f":"911097","t":"64","tl":["448","578","689","986"]},{"d":"2010-09-01","f":"354656","t":"11","tl":["096","570","656","784"]},{"d":"2010-09-16","f":"017422","t":"66","tl":["103","316","431","075"]},{"d":"2010-10-01","f":"488372","t":"02","tl":["003","091","246","996"]},{"d":"2010-10-16","f":"621377","t":"42","tl":["310","385","518","872"]},{"d":"2010-11-01","f":"191100","t":"59","tl":["653","739","801","968"]},{"d":"2010-11-16","f":"813993","t":"43","tl":["129","763","907","979"]},{"d":"2010-12-01","f":"181752","t":"09","tl":["086","470","474","664"]},{"d":"2010-12-16","f":"334380","t":"24","tl":["306","315","529","533"]},{"d":"2010-12-30","f":"884112","t":"49","tl":["153","186","933","936"]},{"d":"2011-01-16","f":"281062","t":"23","tl":["185","227","546","758"]},{"d":"2011-02-01","f":"610089","t":"55","tl":["121","361","432","596"]},{"d":"2011-02-16","f":"481746","t":"27","tl":["384","388","510","535"]},{"d":"2011-03-01","f":"656037","t":"97","tl":["544","357","926","396"]},{"d":"2011-03-16","f":"593331","t":"96","tl":["209","463","737","945"]},{"d":"2011-04-01","f":"814931","t":"01","tl":["723","584","040","036"]},{"d":"2011-04-16","f":"825988","t":"44","tl":["263","213","397","593"]},{"d":"2011-05-02","f":"054136","t":"85","tl":["133","421","524","945"]},{"d":"2011-05-16","f":"406417","t":"05","tl":["044","071","700","889"]},{"d":"2011-06-01","f":"562370","t":"46","tl":["346","556","656","801"]},{"d":"2011-06-16","f":"351276","t":"88","tl":["486","167","162","582"]},{"d":"2011-07-01","f":"622953","t":"51","tl":["390","160","780","463"]},{"d":"2011-07-16","f":"116556","t":"12","tl":["052","227","534","609"]},{"d":"2011-08-01","f":"218756","t":"12","tl":["221","583","660","703"]},{"d":"2011-08-16","f":"536960","t":"62","tl":["814","345","074","005"]},{"d":"2011-09-01","f":"724533","t":"85","tl":["847","021","533","821"]},{"d":"2011-09-16","f":"731198","t":"28","tl":["384","645","812","589"]},{"d":"2011-10-01","f":"511052","t":"15","tl":["104","189","499","957"]},{"d":"2011-10-16","f":"955756","t":"83","tl":["057","329","507","991"]},{"d":"2011-11-01","f":"805540","t":"54","tl":["065","221","380","771"]},{"d":"2011-11-16","f":"997777","t":"57","tl":["425","551","406","993"]},{"d":"2011-12-01","f":"408147","t":"02","tl":["922","253","857","739"]},{"d":"2011-12-16","f":"884178","t":"21","tl":["784","235","295","651"]},{"d":"2011-12-30","f":"526402","t":"65","tl":["168","026","541","597"]},{"d":"2012-01-16","f":"451445","t":"81","tl":["328","150","941","639"]},{"d":"2012-02-01","f":"320605","t":"32","tl":["749","426","498","598"]},{"d":"2012-02-16","f":"648684","t":"18","tl":["906","214","111","420"]},{"d":"2012-03-01","f":"222518","t":"79","tl":["295","135","711","199"]},{"d":"2012-03-16","f":"607064","t":"08","tl":["606","333","573","350"]},{"d":"2012-04-01","f":"257562","t":"69","tl":["581","074","616","332"]},{"d":"2012-04-16","f":"583470","t":"62","tl":["088","216","722","754"]},{"d":"2012-05-02","f":"889501","t":"29","tl":["426","468","589","597"]},{"d":"2012-05-16","f":"814418","t":"31","tl":["101","309","504","902"]},{"d":"2012-06-01","f":"882727","t":"38","tl":["399","576","606","895"]},{"d":"2012-06-16","f":"159373","t":"51","tl":["238","479","547","790"]},{"d":"2012-07-01","f":"915900","t":"60","tl":["530","611","656","715"]},{"d":"2012-07-16","f":"904050","t":"11","tl":["042","159","224","897"]},{"d":"2012-08-01","f":"895590","t":"50","tl":["599","745","796","820"]},{"d":"2012-08-16","f":"683877","t":"28","tl":["032","612","730","775"]},{"d":"2012-09-01","f":"329997","t":"07","tl":["148","598","639","736"]},{"d":"2012-09-16","f":"540143","t":"79","tl":["123","242","752","770"]},{"d":"2012-10-01","f":"124025","t":"58","tl":["291","554","873","940"]},{"d":"2012-10-16","f":"281343","t":"28","tl":["089","152","396","868"]},{"d":"2012-11-01","f":"524694","t":"63","tl":["188","217","285","338"]},{"d":"2012-11-16","f":"639500","t":"15","tl":["560","576","627","804"]},{"d":"2012-12-01","f":"110443","t":"43","tl":["303","434","489","553"]},{"d":"2012-12-16","f":"529524","t":"72","tl":["008","734","745","778"]},{"d":"2012-12-30","f":"302358","t":"00","tl":["126","589","832","864"]},{"d":"2013-01-16","f":"820981","t":"08","tl":["196","334","374","555"]},{"d":"2013-02-01","f":"565566","t":"66","tl":["452","641","695","782"]},{"d":"2013-02-16","f":"368257","t":"09","tl":["657","708","109","386"]},{"d":"2013-03-01","f":"976241","t":"37","tl":["133","721","775","972"]},{"d":"2013-03-16","f":"968433","t":"52","tl":["175","529","860","959"]},{"d":"2013-04-01","f":"571688","t":"53","tl":["170","430","670","725"]},{"d":"2013-04-16","f":"843846","t":"86","tl":["828","834","862","906"]},{"d":"2013-05-02","f":"603458","t":"07","tl":["272","359","516","830"]},{"d":"2013-05-16","f":"687125","t":"56","tl":["034","261","390","945"]},{"d":"2013-06-01","f":"935489","t":"90","tl":["480","713","716","768"]},{"d":"2013-06-16","f":"289673","t":"69","tl":["098","114","390","502"]},{"d":"2013-07-01","f":"646905","t":"51","tl":["075","284","903","904"]},{"d":"2013-07-16","f":"566996","t":"86","tl":["352","210","584","526"]},{"d":"2013-08-01","f":"356435","t":"82","tl":["329","451","718","880"]},{"d":"2013-08-16","f":"321327","t":"20","tl":["201","417","448","945"]},{"d":"2013-09-01","f":"548123","t":"05","tl":["045","281","570","800"]},{"d":"2013-09-16","f":"562684","t":"63","tl":["056","235","574","754"]},{"d":"2013-10-01","f":"647882","t":"14","tl":["028","324","576","650"]},{"d":"2013-10-16","f":"963289","t":"60","tl":["402","529","876","952"]},{"d":"2013-11-01","f":"739804","t":"47","tl":["020","173","256","502"]},{"d":"2013-11-16","f":"806925","t":"28","tl":["069","304","672","753"]},{"d":"2013-12-01","f":"168795","t":"27","tl":["074","734","766","980"]},{"d":"2013-12-16","f":"341767","t":"79","tl":["111","228","742","826"]},{"d":"2013-12-30","f":"561072","t":"48","tl":["275","503","513","750"]},{"d":"2014-01-16","f":"306902","t":"52","tl":["077","149","242","510"]},{"d":"2014-02-01","f":"180149","t":"95","tl":["406","492","888","976"]},{"d":"2014-02-16","f":"384245","t":"01","tl":["074","397","521","530"]},{"d":"2014-03-01","f":"906318","t":"35","tl":["116","537","753","798"]},{"d":"2014-03-16","f":"531404","t":"79","tl":["250","305","400","904"]},{"d":"2014-04-01","f":"028866","t":"95","tl":["186","499","835","938"]},{"d":"2014-04-16","f":"153406","t":"26","tl":["013","344","355","634"]},{"d":"2014-05-02","f":"103297","t":"52","tl":["143","158","673","797"]},{"d":"2014-05-16","f":"087523","t":"20","tl":["112","150","246","505"]},{"d":"2014-06-01","f":"781198","t":"18","tl":["160","324","409","636"]},{"d":"2014-06-16","f":"673920","t":"95","tl":["158","140","639","576"]},{"d":"2014-07-01","f":"378477","t":"39","tl":["123","271","441","864"]},{"d":"2014-07-16","f":"468728","t":"45","tl":["104","944","117","205"]},{"d":"2014-08-01","f":"766391","t":"82","tl":["349","576","623","637"]},{"d":"2014-08-16","f":"662842","t":"91","tl":["187","633","639","912"]},{"d":"2014-09-01","f":"856763","t":"22","tl":["308","477","490","912"]},{"d":"2014-09-16","f":"772269","t":"35","tl":["112","257","342","790"]},{"d":"2014-10-01","f":"375615","t":"44","tl":["086","159","251","520"]},{"d":"2014-10-16","f":"656409","t":"94","tl":["647","784","848","910"]},{"d":"2014-11-01","f":"206608","t":"44","tl":["203","607","855","979"]},{"d":"2014-11-16","f":"479804","t":"25","tl":["179","422","480","709"]},{"d":"2014-12-01","f":"480449","t":"11","tl":["161","380","580","820"]},{"d":"2014-12-16","f":"948354","t":"90","tl":["080","763","775","901"]},{"d":"2014-12-30","f":"461704","t":"57","tl":["535","853","950","982"]},{"d":"2015-01-16","f":"244351","t":"74","tl":["068","398","595","877"]},{"d":"2015-02-01","f":"155537","t":"79","tl":["008","083","286","813"]},{"d":"2015-02-16","f":"001864","t":"90","tl":["103","392","825","843"]},{"d":"2015-03-01","f":"240237","t":"34","tl":["008","031","498","857"]},{"d":"2015-03-16","f":"048151","t":"92","tl":["339","622","623","757"]},{"d":"2015-04-01","f":"605704","t":"70","tl":["557","558","861","962"]},{"d":"2015-04-16","f":"506260","t":"38","tl":["101","164","495","973"]},{"d":"2015-05-02","f":"543466","t":"30","tl":["163","195","366","818"]},{"d":"2015-05-16","f":"011421","t":"38","tl":["484","799","851","928"]},{"d":"2015-06-02","f":"388881","t":"65","tl":["314","700","876","969"]},{"d":"2015-06-16","f":"644742","t":"05","tl":["253","386","429","532"]},{"d":"2015-07-01","f":"759049","t":"26","tl":["081","565","567","814"]},{"d":"2015-07-16","f":"121507","t":"49","tl":["294","461","761","830"]},{"d":"2015-08-01","f":"518677","t":"53","tl":["333","598","648","889"]},{"d":"2015-08-16","f":"033363","t":"40","tl":["227","624","648","781"]},{"d":"2015-09-01","f":"021094","t":"89","tf":["260","403"],"tl":["819","068"]},{"d":"2015-09-16","f":"743148","t":"06","tf":["435","209"],"tl":["375","084"]},{"d":"2015-10-01","f":"594825","t":"07","tf":["175","918"],"tl":["440","799"]},{"d":"2015-10-16","f":"968630","t":"62","tf":["457","134"],"tl":["412","054"]},{"d":"2015-11-01","f":"361211","t":"45","tf":["106","757"],"tl":["166","473"]},{"d":"2015-11-16","f":"795283","t":"03","tf":["241","028"],"tl":["643","802"]},{"d":"2015-12-01","f":"915350","t":"78","tf":["238","181"],"tl":["714","175"]},{"d":"2015-12-17","f":"930255","t":"08","tf":["140","250"],"tl":["094","638"]},{"d":"2015-12-30","f":"008217","t":"02","tf":["246","264"],"tl":["895","596"]},{"d":"2016-01-17","f":"304371","t":"50","tf":["031","532"],"tl":["786","743"]},{"d":"2016-02-01","f":"927800","t":"09","tf":["625","999"],"tl":["054","076"]},{"d":"2016-02-16","f":"356364","t":"98","tf":["699","312"],"tl":["309","535"]},{"d":"2016-03-01","f":"439686","t":"06","tf":["530","426"],"tl":["155","743"]},{"d":"2016-03-16","f":"134918","t":"32","tf":["877","855"],"tl":["973","004"]},{"d":"2016-04-01","f":"066720","t":"92","tf":["546","390"],"tl":["285","852"]},{"d":"2016-04-16","f":"221609","t":"87","tf":["228","008"],"tl":["507","523"]},{"d":"2016-05-02","f":"399459","t":"02","tf":["238","403"],"tl":["671","046"]},{"d":"2016-05-16","f":"141737","t":"98","tf":["975","382"],"tl":["268","087"]},{"d":"2016-06-01","f":"511825","t":"14","tf":["775","111"],"tl":["937","880"]},{"d":"2016-06-16","f":"073816","t":"79","tf":["804","251"],"tl":["749","321"]},{"d":"2016-07-01","f":"082460","t":"53","tf":["169","609"],"tl":["302","173"]},{"d":"2016-07-16","f":"449764","t":"55","tf":["734","552"],"tl":["925","158"]},{"d":"2016-08-01","f":"272932","t":"57","tf":["538","983"],"tl":["871","472"]},{"d":"2016-08-16","f":"254004","t":"33","tf":["966","366"],"tl":["596","631"]},{"d":"2016-09-01","f":"638684","t":"62","tf":["335","334"],"tl":["669","630"]},{"d":"2016-09-16","f":"240650","t":"42","tf":["583","493"],"tl":["160","043"]},{"d":"2016-10-01","f":"887102","t":"33","tf":["280","194"],"tl":["458","017"]},{"d":"2016-10-16","f":"571947","t":"98","tf":["692","885"],"tl":["032","587"]},{"d":"2016-11-01","f":"785438","t":"86","tf":["976","824"],"tl":["752","038"]},{"d":"2016-11-16","f":"858383","t":"44","tf":["682","040"],"tl":["570","558"]},{"d":"2016-12-01","f":"086069","t":"77","tf":["513","873"],"tl":["148","450"]},{"d":"2016-12-16","f":"435286","t":"35","tf":["596","366"],"tl":["716","199"]},{"d":"2016-12-30","f":"377712","t":"46","tf":["890","304"],"tl":["477","769"]},{"d":"2017-01-17","f":"145157","t":"25","tf":["511","663"],"tl":["516","836"]},{"d":"2017-02-01","f":"054672","t":"42","tf":["066","807"],"tl":["426","628"]},{"d":"2017-02-16","f":"229116","t":"14","tf":["464","128"],"tl":["953","375"]},{"d":"2017-03-01","f":"978453","t":"78","tf":["560","450"],"tl":["577","052"]},{"d":"2017-03-16","f":"273863","t":"92","tf":["918","324"],"tl":["941","694"]},{"d":"2017-04-01","f":"392785","t":"80","tf":["057","020"],"tl":["500","709"]},{"d":"2017-04-16","f":"816729","t":"40","tf":["766","973"],"tl":["241","807"]},{"d":"2017-05-02","f":"008656","t":"35","tf":["949","573"],"tl":["773","923"]},{"d":"2017-05-16","f":"454891","t":"53","tf":["396","008"],"tl":["603","490"]},{"d":"2017-06-01","f":"053630","t":"61","tf":["121","218"],"tl":["581","881"]},{"d":"2017-06-16","f":"943142","t":"47","tf":["626","878"],"tl":["740","373"]},{"d":"2017-07-01","f":"112360","t":"26","tf":["226","489"],"tl":["688","005"]},{"d":"2017-07-16","f":"820327","t":"87","tf":["835","584"],"tl":["390","823"]},{"d":"2017-08-01","f":"756519","t":"36","tf":["061","386"],"tl":["787","989"]},{"d":"2017-08-16","f":"715431","t":"37","tf":["115","302"],"tl":["253","945"]},{"d":"2017-09-01","f":"143224","t":"65","tf":["345","679"],"tl":["278","195"]},{"d":"2017-09-16","f":"170143","t":"71","tf":["172","647"],"tl":["340","388"]},{"d":"2017-10-01","f":"880714","t":"52","tf":["611","726"],"tl":["462","952"]},{"d":"2017-10-16","f":"413494","t":"86","tf":["180","971"],"tl":["287","128"]},{"d":"2017-11-01","f":"533726","t":"85","tf":["165","425"],"tl":["485","036"]},{"d":"2017-11-16","f":"292391","t":"98","tf":["961","831"],"tl":["477","628"]},{"d":"2017-12-01","f":"451005","t":"33","tf":["626","303"],"tl":["601","257"]},{"d":"2017-12-16","f":"955596","t":"89","tf":["616","836"],"tl":["290","938"]},{"d":"2017-12-30","f":"911234","t":"98","tf":["495","373"],"tl":["953","504"]},{"d":"2018-01-17","f":"203823","t":"50","tf":["624","799"],"tl":["236","397"]},{"d":"2018-02-01","f":"026853","t":"31","tf":["106","947"],"tl":["181","519"]},{"d":"2018-02-16","f":"309915","t":"39","tf":["007","388"],"tl":["230","748"]},{"d":"2018-03-02","f":"759415","t":"29","tf":["318","870"],"tl":["723","589"]},{"d":"2018-03-16","f":"218559","t":"82","tf":["720","064"],"tl":["205","489"]},{"d":"2018-04-01","f":"412073","t":"85","tf":["131","787"],"tl":["638","924"]},{"d":"2018-04-16","f":"739229","t":"60","tf":["273","654"],"tl":["076","526"]},{"d":"2018-05-02","f":"248038","t":"85","tf":["980","527"],"tl":["225","602"]},{"d":"2018-05-16","f":"075629","t":"20","tf":["357","130"],"tl":["506","047"]},{"d":"2018-06-01","f":"988117","t":"95","tf":["553","310"],"tl":["248","650"]},{"d":"2018-06-16","f":"223131","t":"46","tf":["432","507"],"tl":["132","868"]},{"d":"2018-07-01","f":"963623","t":"83","tf":["901","429"],"tl":["210","217"]},{"d":"2018-07-16","f":"596324","t":"27","tf":["403","530"],"tl":["138","362"]},{"d":"2018-08-01","f":"386602","t":"78","tf":["832","903"],"tl":["549","726"]},{"d":"2018-08-16","f":"586117","t":"10","tf":["670","340"],"tl":["815","591"]},{"d":"2018-09-01","f":"734510","t":"26","tf":["512","464"],"tl":["202","097"]},{"d":"2018-09-16","f":"149760","t":"79","tf":["323","539"],"tl":["155","297"]},{"d":"2018-10-01","f":"452643","t":"99","tf":["726","594"],"tl":["810","561"]},{"d":"2018-10-16","f":"200515","t":"93","tf":["392","186"],"tl":["212","192"]},{"d":"2018-11-01","f":"149840","t":"58","tf":["384","576"],"tl":["046","509"]},{"d":"2018-11-16","f":"989903","t":"16","tf":["471","930"],"tl":["140","876"]},{"d":"2018-12-01","f":"021840","t":"67","tf":["045","307"],"tl":["561","988"]},{"d":"2018-12-16","f":"356564","t":"62","tf":["480","948"],"tl":["297","369"]},{"d":"2018-12-30","f":"735867","t":"02","tf":["031","913"],"tl":["701","884"]},{"d":"2019-01-17","f":"197079","t":"65","tf":["206","412"],"tl":["127","660"]},{"d":"2019-02-01","f":"967134","t":"04","tf":["643","779"],"tl":["197","948"]},{"d":"2019-02-16","f":"074824","t":"56","tf":["881","910"],"tl":["612","879"]},{"d":"2019-03-01","f":"345650","t":"65","tf":["137","999"],"tl":["830","837"]},{"d":"2019-03-16","f":"724628","t":"64","tf":["148","883"],"tl":["154","877"]},{"d":"2019-04-01","f":"109767","t":"52","tf":["888","959"],"tl":["403","975"]},{"d":"2019-04-16","f":"570331","t":"23","tf":["512","930"],"tl":["966","968"]},{"d":"2019-05-02","f":"061324","t":"25","tf":["043","476"],"tl":["374","699"]},{"d":"2019-05-16","f":"962526","t":"71","tf":["669","949"],"tl":["018","828"]},{"d":"2019-06-01","f":"516461","t":"46","tf":["589","713"],"tl":["215","560"]},{"d":"2019-06-16","f":"174055","t":"29","tf":["625","884"],"tl":["127","800"]},{"d":"2019-07-01","f":"943647","t":"86","tf":["239","864"],"tl":["006","375"]},{"d":"2019-07-15","f":"369765","t":"88","tf":["901","355"],"tl":["556","113"]},{"d":"2019-08-01","f":"387006","t":"58","tf":["135","983"],"tl":["562","795"]},{"d":"2019-08-16","f":"775476","t":"89","tf":["149","912"],"tl":["563","580"]},{"d":"2019-09-01","f":"798787","t":"20","tf":["210","847"],"tl":["274","439"]},{"d":"2019-09-16","f":"340388","t":"85","tf":["947","733"],"tl":["925","939"]},{"d":"2019-10-01","f":"691197","t":"59","tf":["392","920"],"tl":["606","797"]},{"d":"2019-10-16","f":"812564","t":"15","tf":["255","625"],"tl":["598","132"]},{"d":"2019-11-01","f":"967375","t":"79","tf":["323","806"],"tl":["021","206"]},{"d":"2019-11-16","f":"017223","t":"32","tf":["164","640"],"tl":["085","194"]},{"d":"2019-12-01","f":"453522","t":"81","tf":["617","261"],"tl":["457","013"]},{"d":"2019-12-16","f":"529924","t":"97","tf":["043","138"],"tl":["555","665"]},{"d":"2019-12-30","f":"510541","t":"81","tf":["116","382"],"tl":["140","250"]},{"d":"2020-01-17","f":"491774","t":"68","tf":["004","132"],"tl":["379","595"]},{"d":"2020-02-01","f":"589227","t":"06","tf":["259","552"],"tl":["927","375"]},{"d":"2020-02-16","f":"781403","t":"94","tf":["952","515"],"tl":["030","918"]},{"d":"2020-03-01","f":"875938","t":"98","tf":["294","328"],"tl":["597","780"]},{"d":"2020-03-16","f":"503446","t":"77","tf":["258","726"],"tl":["404","661"]},{"d":"2020-05-16","f":"051095","t":"22","tf":["285","430"],"tl":["191","364"]},{"d":"2020-06-01","f":"831567","t":"24","tf":["264","489"],"tl":["562","582"]},{"d":"2020-06-16","f":"516967","t":"64","tf":["876","882"],"tl":["565","625"]},{"d":"2020-07-01","f":"347258","t":"83","tf":["095","362"],"tl":["094","307"]},{"d":"2020-07-16","f":"873286","t":"53","tf":["510","533"],"tl":["682","494"]},{"d":"2020-08-01","f":"569391","t":"92","tf":["575","931"],"tl":["578","809"]},{"d":"2020-08-16","f":"945811","t":"88","tf":["712","614"],"tl":["364","733"]},{"d":"2020-09-01","f":"999997","t":"98","tf":["636","725"],"tl":["342","957"]},{"d":"2020-09-16","f":"244083","t":"57","tf":["127","220"],"tl":["623","853"]},{"d":"2020-10-01","f":"837893","t":"59","tf":["594","757"],"tl":["110","595"]},{"d":"2020-10-16","f":"286051","t":"38","tf":["189","464"],"tl":["980","045"]},{"d":"2020-11-01","f":"506404","t":"40","tf":["154","598"],"tl":["062","245"]},{"d":"2020-11-16","f":"972661","t":"46","tf":["368","741"],"tl":["208","255"]},{"d":"2020-12-01","f":"100994","t":"84","tf":["093","776"],"tl":["984","834"]},{"d":"2020-12-16","f":"201303","t":"70","tf":["377","828"],"tl":["072","517"]},{"d":"2020-12-30","f":"803628","t":"19","tf":["336","804"],"tl":["321","924"]},{"d":"2021-01-17","f":"384395","t":"15","tf":["367","653"],"tl":["566","878"]},{"d":"2021-02-01","f":"912307","t":"97","tf":["605","248"],"tl":["282","651"]},{"d":"2021-02-16","f":"424603","t":"39","tf":["861","318"],"tl":["057","817"]},{"d":"2021-03-01","f":"835538","t":"73","tf":["290","838"],"tl":["051","806"]},{"d":"2021-03-16","f":"890422","t":"19","tf":["036","902"],"tl":["396","256"]},{"d":"2021-04-01","f":"472270","t":"05","tf":["755","283"],"tl":["393","577"]},{"d":"2021-04-16","f":"100787","t":"56","tf":["013","143"],"tl":["264","478"]},{"d":"2021-05-02","f":"501272","t":"18","tf":["306","018"],"tl":["498","129"]},{"d":"2021-05-16","f":"684579","t":"14","tf":["615","843"],"tl":["276","970"]},{"d":"2021-06-01","f":"292972","t":"45","tf":["620","193"],"tl":["978","723"]},{"d":"2021-06-16","f":"691861","t":"17","tf":["054","007"],"tl":["447","668"]},{"d":"2021-07-01","f":"713517","t":"29","tf":["794","073"],"tl":["511","414"]},{"d":"2021-07-16","f":"556725","t":"70","tf":["058","174"],"tl":["233","927"]},{"d":"2021-08-01","f":"910261","t":"69","tf":["103","307"],"tl":["004","785"]},{"d":"2021-08-16","f":"046750","t":"23","tf":["421","666"],"tl":["160","355"]},{"d":"2021-09-01","f":"114475","t":"79","tf":["278","302"],"tl":["123","458"]},{"d":"2021-09-16","f":"070935","t":"90","tf":["609","817"],"tl":["379","007"]},{"d":"2021-10-01","f":"578171","t":"83","tf":["285","361"],"tl":["379","449"]},{"d":"2021-10-16","f":"386372","t":"38","tf":["602","964"],"tl":["295","798"]},{"d":"2021-11-01","f":"045037","t":"95","tf":["247","458"],"tl":["331","755"]},{"d":"2021-11-16","f":"032761","t":"57","tf":["648","471"],"tl":["844","245"]},{"d":"2021-12-01","f":"077258","t":"82","tf":["739","740"],"tl":["401","485"]},{"d":"2021-12-16","f":"639235","t":"83","tf":["097","629"],"tl":["476","522"]},{"d":"2021-12-30","f":"819068","t":"36","tf":["591","979"],"tl":["419","547"]},{"d":"2022-01-17","f":"880159","t":"92","tf":["731","786"],"tl":["529","119"]},{"d":"2022-02-01","f":"944308","t":"30","tf":["942","061"],"tl":["509","485"]},{"d":"2022-02-17","f":"098597","t":"57","tf":["085","644"],"tl":["592","816"]},{"d":"2022-03-01","f":"061905","t":"07","tf":["236","834"],"tl":["234","691"]},{"d":"2022-03-16","f":"737867","t":"03","tf":["349","985"],"tl":["989","788"]},{"d":"2022-04-01","f":"970618","t":"10","tf":["738","391"],"tl":["578","870"]},{"d":"2022-04-16","f":"395919","t":"58","tf":["859","289"],"tl":["413","508"]},{"d":"2022-05-02","f":"658642","t":"09","tf":["778","518"],"tl":["041","325"]},{"d":"2022-05-16","f":"155012","t":"06","tf":["247","736"],"tl":["540","236"]},{"d":"2022-06-01","f":"319196","t":"02","tf":["817","679"],"tl":["213","652"]},{"d":"2022-06-16","f":"361807","t":"92","tf":["549","285"],"tl":["228","106"]},{"d":"2022-07-01","f":"981417","t":"61","tf":["287","242"],"tl":["002","542"]},{"d":"2022-07-16","f":"620405","t":"53","tf":["159","834"],"tl":["061","279"]},{"d":"2022-08-01","f":"436594","t":"14","tf":["893","266"],"tl":["447","282"]},{"d":"2022-08-16","f":"331583","t":"42","tf":["271","300"],"tl":["284","876"]},{"d":"2022-09-01","f":"929332","t":"83","tf":["298","725"],"tl":["210","604"]},{"d":"2022-09-16","f":"943703","t":"75","tf":["971","540"],"tl":["631","432"]},{"d":"2022-10-01","f":"484669","t":"50","tf":["206","996"],"tl":["194","278"]},{"d":"2022-10-16","f":"613106","t":"15","tf":["037","158"],"tl":["606","799"]},{"d":"2022-11-01","f":"913106","t":"70","tf":["722","839"],"tl":["343","922"]},{"d":"2022-11-16","f":"121789","t":"64","tf":["722","532"],"tl":["157","973"]},{"d":"2022-12-01","f":"375805","t":"08","tf":["170","786"],"tl":["409","421"]},{"d":"2022-12-16","f":"845093","t":"14","tf":["912","411"],"tl":["855","593"]},{"d":"2022-12-30","f":"157196","t":"58","tf":["007","522"],"tl":["250","425"]},{"d":"2023-01-17","f":"812519","t":"47","tf":["443","389"],"tl":["849","564"]},{"d":"2023-02-01","f":"297411","t":"92","tf":["181","789"],"tl":["101","664"]},{"d":"2023-02-16","f":"590417","t":"80","tf":["195","664"],"tl":["377","523"]},{"d":"2023-03-01","f":"417652","t":"55","tf":["577","919"],"tl":["748","984"]},{"d":"2023-03-16","f":"025873","t":"73","tf":["420","800"],"tl":["355","544"]},{"d":"2023-04-01","f":"087907","t":"99","tf":["111","914"],"tl":["290","698"]},{"d":"2023-04-16","f":"984906","t":"71","tf":["670","678"],"tl":["797","551"]},{"d":"2023-05-02","f":"843019","t":"65","tf":["500","780"],"tl":["269","187"]},{"d":"2023-05-16","f":"132903","t":"99","tf":["739","678"],"tl":["693","731"]},{"d":"2023-06-01","f":"125272","t":"09","tf":["000","681"],"tl":["386","971"]},{"d":"2023-06-16","f":"264872","t":"30","tf":["519","628"],"tl":["202","874"]},{"d":"2023-07-01","f":"922605","t":"16","tf":["281","867"],"tl":["491","947"]},{"d":"2023-07-16","f":"169530","t":"62","tf":["261","384"],"tl":["066","780"]},{"d":"2023-07-31","f":"260453","t":"11","tf":["268","708"],"tl":["387","601"]},{"d":"2023-08-16","f":"471782","t":"67","tf":["431","739"],"tl":["737","742"]},{"d":"2023-09-01","f":"915478","t":"91","tf":["521","596"],"tl":["692","291"]},{"d":"2023-09-16","f":"320812","t":"46","tf":["699","037"],"tl":["344","057"]},{"d":"2023-10-01","f":"727202","t":"66","tf":["355","324"],"tl":["426","615"]},{"d":"2023-10-16","f":"931446","t":"44","tf":["398","167"],"tl":["970","272"]},{"d":"2023-11-01","f":"743951","t":"63","tf":["335","913"],"tl":["019","349"]},{"d":"2023-11-16","f":"557990","t":"14","tf":["346","412"],"tl":["778","961"]},{"d":"2023-12-01","f":"251097","t":"91","tf":["055","265"],"tl":["092","280"]},{"d":"2023-12-16","f":"356757","t":"85","tf":["058","410"],"tl":["584","964"]},{"d":"2023-12-30","f":"625544","t":"89","tf":["600","648"],"tl":["882","456"]},{"d":"2024-01-17","f":"105979","t":"61","tf":["429","931"],"tl":["196","635"]},{"d":"2024-02-01","f":"607063","t":"09","tf":["454","943"],"tl":["544","591"]},{"d":"2024-02-16","f":"941395","t":"43","tf":["056","330"],"tl":["587","375"]},{"d":"2024-03-01","f":"253603","t":"79","tf":["975","900"],"tl":["382","703"]},{"d":"2024-03-16","f":"997626","t":"78","tf":["571","509"],"tl":["794","329"]},{"d":"2024-04-01","f":"803481","t":"90","tf":["122","809"],"tl":["559","947"]},{"d":"2024-04-16","f":"943598","t":"79","tf":["729","727"],"tl":["154","200"]},{"d":"2024-05-02","f":"980116","t":"17","tf":["104","763"],"tl":["634","833"]},{"d":"2024-05-16","f":"205690","t":"60","tf":["885","747"],"tl":["137","070"]},{"d":"2024-06-01","f":"530593","t":"42","tf":["194","364"],"tl":["421","734"]},{"d":"2024-06-16","f":"518504","t":"31","tf":["016","428"],"tl":["426","447"]},{"d":"2024-07-01","f":"434503","t":"89","tf":["839","975"],"tl":["647","778"]},{"d":"2024-07-16","f":"367336","t":"21","tf":["331","011"],"tl":["421","618"]},{"d":"2024-08-01","f":"407041","t":"46","tf":["408","579"],"tl":["622","070"]},{"d":"2024-08-16","f":"095867","t":"28","tf":["212","334"],"tl":["697","728"]},{"d":"2024-09-01","f":"199606","t":"94","tf":["173","220"],"tl":["094","388"]},{"d":"2024-09-16","f":"608662","t":"37","tf":["230","904"],"tl":["008","408"]},{"d":"2024-10-01","f":"718665","t":"59","tf":["053","812"],"tl":["079","566"]},{"d":"2024-10-16","f":"482962","t":"00","tf":["648","561"],"tl":["919","493"]},{"d":"2024-11-01","f":"536044","t":"32","tf":["174","225"],"tl":["063","231"]},{"d":"2024-11-16","f":"187221","t":"38","tf":["036","923"],"tl":["980","547"]},{"d":"2024-12-01","f":"669843","t":"61","tf":["559","626"],"tl":["098","654"]},{"d":"2024-12-16","f":"097863","t":"21","tf":["290","742"],"tl":["339","881"]},{"d":"2025-01-02","f":"730209","t":"51","tf":["446","065"],"tl":["376","297"]},{"d":"2025-01-17","f":"807779","t":"23","tf":["699","961"],"tl":["448","477"]},{"d":"2025-02-01","f":"558700","t":"51","tf":["285","418"],"tl":["824","685"]},{"d":"2025-02-16","f":"847377","t":"50","tf":["268","613"],"tl":["652","001"]},{"d":"2025-03-01","f":"818894","t":"54","tf":["139","530"],"tl":["781","656"]},{"d":"2025-03-16","f":"757563","t":"32","tf":["595","927"],"tl":["457","309"]},{"d":"2025-04-01","f":"669687","t":"36","tf":["635","760"],"tl":["180","666"]},{"d":"2025-04-16","f":"266227","t":"85","tf":["413","254"],"tl":["474","760"]},{"d":"2025-05-02","f":"213388","t":"06","tf":["826","116"],"tl":["167","662"]},{"d":"2025-05-16","f":"251309","t":"87","tf":["109","231"],"tl":["965","631"]},{"d":"2025-06-01","f":"559352","t":"20","tf":["349","134"],"tl":["307","044"]},{"d":"2025-06-16","f":"507392","t":"06","tf":["243","017"],"tl":["299","736"]},{"d":"2025-07-01","f":"949246","t":"91","tf":["680","169"],"tl":["918","261"]},{"d":"2025-07-16","f":"245324","t":"26","tf":["995","171"],"tl":["084","336"]},{"d":"2025-08-01","f":"811852","t":"50","tf":["525","142"],"tl":["891","512"]},{"d":"2025-08-16","f":"994865","t":"63","tf":["247","602"],"tl":["834","989"]},{"d":"2025-09-01","f":"506356","t":"31","tf":["131","012"],"tl":["022","209"]},{"d":"2025-09-16","f":"074646","t":"58","tf":["740","512"],"tl":["308","703"]},{"d":"2025-10-01","f":"876978","t":"77","tf":["843","532"],"tl":["280","605"]},{"d":"2025-10-16","f":"059696","t":"61","tf":["531","955"],"tl":["476","889"]},{"d":"2025-11-01","f":"345898","t":"87","tf":["449","328"],"tl":["111","690"]},{"d":"2025-11-16","f":"458145","t":"37","tf":["242","602"],"tl":["239","389"]},{"d":"2025-12-01","f":"461252","t":"22","tf":["655","389"],"tl":["137","995"]},{"d":"2025-12-16","f":"763895","t":"52","tf":["431","176"],"tl":["014","449"]},{"d":"2026-01-02","f":"837706","t":"16","tf":["694","347"],"tl":["288","765"]},{"d":"2026-01-16","f":"878972","t":"02","tf":["299","815"],"tl":["662","363"]},{"d":"2026-02-01","f":"174629","t":"48","tf":["917","195"],"tl":["408","041"]},{"d":"2026-02-16","f":"340563","t":"07","tf":["527","241"],"tl":["578","169"]},{"d":"2026-03-01","f":"820866","t":"06","tf":["479","054"],"tl":["068","837"]},{"d":"2026-03-16","f":"833009","t":"64","tf":["510","983"],"tl":["439","954"]},{"d":"2026-04-01","f":"292514","t":"47","tf":["406","113"],"tl":["851","098"]},{"d":"2026-04-16","f":"309612","t":"77","tf":["355","108"],"tl":["868","424"]},{"d":"2026-05-02","f":"536077","t":"43","tf":["267","318"],"tl":["065","153"]},{"d":"2026-05-16","f":"107387","t":"08","tf":["091","298"],"tl":["602","716"]},{"d":"2026-06-01","f":"173770","t":"95","tf":["848","415"],"tl":["410","938"]},{"d":"2026-06-16","f":"287184","t":"48","tf":["758","434"],"tl":["007","721"]},{"d":"2026-07-01","f":"751495","t":"62","tf":["001","980"],"tl":["304","531"]},{"d":"2026-07-16","f":"639214","t":"71","tf":["683","709"],"tl":["746","427"]},{"d":"2026-08-01","f":"932479","t":"69","tf":["413","672"],"tl":["154","039"]},{"d":"2026-08-16","f":"004615","t":"53","tf":["731","429"],"tl":["937","094"]},{"d":"2026-09-01","f":"417212","t":"04","tf":["257","346"],"tl":["136","740"]},{"d":"2026-09-16","f":"730640","t":"64","tf":["060","521"],"tl":["266","041"]},{"d":"2026-10-01","f":"402701","t":"70","tf":["791","912"],"tl":["058","396"]},{"d":"2026-10-16","f":"011781","t":"48","tf":["392","402"],"tl":["171","255"]},{"d":"2026-11-01","f":"423224","t":"85","tf":["300","950"],"tl":["393","804"]},{"d":"2026-11-16","f":"645654","t":"06","tf":["938","101"],"tl":["106","782"]},{"d":"2026-12-01","f":"272375","t":"83","tf":["866","276"],"tl":["792","417"]}];
+// งวดที่ออกรางวัลนอกกรุงเทพฯ (หวยสัญจร) รวบรวมจาก lottery.co.th, pptvhd36, thairath และข่าวงวด 1 ธ.ค. 2569
+const TRAVEL = {
+  "2013-11-01":"เชียงราย","2014-02-01":"สุราษฎร์ธานี","2014-03-01":"อุบลราชธานี","2014-06-01":"กาญจนบุรี","2014-08-01":"เลย",
+  "2014-09-01":"พิษณุโลก","2014-11-01":"น่าน","2015-02-01":"นครศรีธรรมราช","2015-05-02":"นครราชสีมา","2015-08-01":"จันทบุรี",
+  "2015-10-01":"พิจิตร","2016-02-01":"สงขลา","2016-06-01":"สุพรรณบุรี","2016-08-01":"นครพนม","2017-02-01":"ราชบุรี",
+  "2017-07-01":"บุรีรัมย์","2017-09-01":"ตรัง","2017-12-01":"สุโขทัย","2018-02-01":"พระนครศรีอยุธยา","2018-06-01":"ระนอง",
+  "2018-09-01":"ขอนแก่น","2018-12-01":"เพชรบูรณ์","2019-03-01":"พัทลุง","2019-06-01":"ฉะเชิงเทรา","2019-09-01":"ชัยภูมิ",
+  "2020-03-01":"ลพบุรี","2022-09-01":"นครนายก","2023-03-01":"ชุมพร","2023-06-01":"มหาสารคาม","2023-09-01":"สระบุรี",
+  "2024-03-01":"สงขลา","2024-06-01":"ชัยนาท","2024-09-01":"ร้อยเอ็ด","2024-12-01":"เชียงใหม่","2025-03-01":"พังงา",
+  "2025-06-01":"บึงกาฬ","2025-09-01":"ตราด","2025-12-01":"กำแพงเพชร","2026-03-01":"สุราษฎร์ธานี","2026-09-01":"ระยอง",
+  "2026-12-01":"ตาก"
+};
+const TH_MONTHS = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
+const TH_MONTHS_FULL = ["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"];
+const be = d => +d.slice(0,4) + 543;
+const fmt = (d, full) => { const [y,m,dd] = d.split("-"); return `${+dd} ${(full?TH_MONTHS_FULL:TH_MONTHS)[m-1]} ${+y+543}`; };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+const draws = DATA.slice().sort((a,b) => b.d.localeCompare(a.d));
+const latest = draws[0];
+$("range").textContent = `${draws.length} งวด ตั้งแต่ ${fmt(DATA[0].d, true)} ถึง ${fmt(latest.d, true)}`;
+$("l-date").innerHTML = `งวดวันที่ ${fmt(latest.d, true)}` + (TRAVEL[latest.d] ? ` <span class="badge">สัญจร จ.${TRAVEL[latest.d]}</span>` : "");
+$("l-first").textContent = latest.f;
+$("l-tf").innerHTML = (latest.tf || ["–"]).map(x => `<span>${esc(x)}</span>`).join("");
+$("l-tl").innerHTML = latest.tl.map(x => `<span>${esc(x)}</span>`).join("");
+$("l-t").textContent = latest.t;
+
+const years = [...new Set(DATA.map(r => be(r.d)))].sort((a,b) => a-b);
+for (const [id, def] of [["from", years[0]], ["to", years[years.length-1]]]) {
+  $(id).innerHTML = years.map(y => `<option value="${y}"${y===def?" selected":""}>${y}</option>`).join("");
+}
+
+let shown = 60;
+const PAGE = 60;
+
+function matches(r, q) {
+  if (!q) return true;
+  if (q.length <= 2) return r.t === q.padStart(2, "0") || (q.length === 1 && r.t.includes(q));
+  if (q.length === 3) return (r.tf || []).includes(q) || r.tl.includes(q);
+  return r.f.includes(q);
+}
+function hl(v, q, kind) {
+  const s = esc(v);
+  if (!q) return s;
+  if (kind === "f" && q.length >= 4 && v.includes(q)) return s.replace(q, `<mark>${q}</mark>`);
+  if (kind === "3" && q.length === 3 && v === q) return `<mark>${s}</mark>`;
+  if (kind === "2" && q.length === 2 && v === q) return `<mark>${s}</mark>`;
+  return s;
+}
+
+function current() {
+  let a = +$("from").value, b = +$("to").value;
+  if (a > b) [a, b] = [b, a];
+  const q = $("q").value.replace(/\D/g, "");
+  const kf = $("kindf").value;
+  const inRange = draws.filter(r => {
+    const y = be(r.d);
+    if (kf === "travel" && !TRAVEL[r.d]) return false;
+    if (kf === "bkk" && TRAVEL[r.d]) return false;
+    return y >= a && y <= b;
+  });
+  return { a, b, q, inRange, rows: inRange.filter(r => matches(r, q)) };
+}
+
+function renderStats(inRange, a, b, q) {
+  const c2 = new Array(100).fill(0), c3f = new Map(), c3l = new Map();
+  for (const r of inRange) {
+    c2[+r.t]++;
+    for (const x of r.tf || []) c3f.set(x, (c3f.get(x) || 0) + 1);
+    for (const x of r.tl) c3l.set(x, (c3l.get(x) || 0) + 1);
+  }
+  const max = Math.max(1, ...c2);
+  const kfLabel = { all: "", travel: " เฉพาะหวยสัญจร", bkk: " ไม่รวมหวยสัญจร" }[$("kindf").value] || "";
+  $("heat-sub").textContent = `${inRange.length} งวด${kfLabel} ปี ${a}–${b} · แถวคือหลักสิบ คอลัมน์คือหลักหน่วย`;
+  let h = `<span></span>` + [...Array(10).keys()].map(i => `<span class="hd">${i}</span>`).join("");
+  for (let t = 0; t < 10; t++) {
+    h += `<span class="hd">${t}</span>`;
+    for (let u = 0; u < 10; u++) {
+      const n = t*10+u, s = String(n).padStart(2,"0"), k = c2[n], ratio = k/max;
+      const bg = k ? `rgba(var(--heat), ${(0.08 + ratio*0.92).toFixed(2)})` : "";
+      h += `<button type="button" class="cell${ratio > .5 ? " hot" : ""}${q === s ? " sel" : ""}" data-n="${s}" style="${bg ? "background:"+bg : ""}" title="${s}: ออก ${k} ครั้ง" aria-label="${s} ออก ${k} ครั้ง">${s}</button>`;
+    }
+  }
+  $("heat").innerHTML = h;
+  const top = (entries, el) => {
+    const list = entries.sort((x,y) => y[1]-x[1] || x[0].localeCompare(y[0])).slice(0, 8);
+    const m = list.length ? list[0][1] : 1;
+    $(el).innerHTML = list.map(([n,k]) => `<li><span class="n">${n}</span><span class="b" style="width:${Math.max(6, k/m*100)}%"></span><span class="c">${k} ครั้ง</span></li>`).join("");
+  };
+  top(c2.map((k,i) => [String(i).padStart(2,"0"), k]).filter(x => x[1]), "top2");
+  top([...c3f.entries()], "top3f");
+  top([...c3l.entries()], "top3l");
+  if (!c3f.size) $("top3f").innerHTML = '<li class="dim" style="display:block">ไม่มีรางวัลนี้ก่อน ก.ย. 2558</li>';
+}
+
+const POS_NAMES = ["หลักแสน", "หลักหมื่น", "หลักพัน", "หลักร้อย", "หลักสิบ", "หลักหน่วย"];
+function renderPos(inRange, a, b) {
+  const c = [...Array(6)].map(() => new Array(10).fill(0));
+  for (const r of inRange) for (let p = 0; p < 6; p++) c[p][+r.f[p]]++;
+  const n = inRange.length;
+  const kfLabel = { all: "", travel: " เฉพาะหวยสัญจร", bkk: " ไม่รวมหวยสัญจร" }[$("kindf").value] || "";
+  $("pos-sub").textContent = `นับจากรางวัลที่ 1 จำนวน ${n} งวด${kfLabel} ปี ${a}–${b}`;
+  if (!n) { $("pos-rows").innerHTML = `<tr><td colspan="11" class="dim">ไม่มีงวดในช่วงที่เลือก</td></tr>`; $("pos-best").innerHTML = ""; return; }
+  const max = Math.max(...c.flat()), min = Math.min(...c.flat()), span = Math.max(1, max - min);
+  const tops = c.map(row => { const m = Math.max(...row); return row.map((v, d) => v === m ? d : -1).filter(d => d >= 0); });
+  const lows = c.map(row => { const m = Math.min(...row); return row.map((v, d) => v === m ? d : -1).filter(d => d >= 0); });
+  $("pos-rows").innerHTML = c.map((row, p) => `<tr><td class="pname">หลักที่ ${p + 1}<small>${POS_NAMES[p]}</small></td>${
+    row.map((v, d) => {
+      const ratio = (v - min) / span; // colour spread between the least and most frequent cell
+      return `<td class="c"><span class="${ratio > .6 ? "hot" : ""}${tops[p].includes(d) ? " top" : ""}" style="background:rgba(var(--heat), ${(0.06 + ratio * 0.9).toFixed(2)})" title="หลักที่ ${p + 1} เลข ${d}: ${v} ครั้ง (${pct(v / n)})">${v}<small>${(v / n * 100).toFixed(0)}%</small></span></td>`;
+    }).join("")}</tr>`).join("");
+  $("pos-best").innerHTML = `
+    <div class="grp"><span class="eyebrow">เลขที่ออกบ่อยที่สุดของแต่ละหลัก</span><div class="digits">${tops.map(t => `<span class="dg">${t[0]}<small>${t.length > 1 ? "หรือ " + t.slice(1).join(",") : "&nbsp;"}</small></span>`).join("")}</div></div>
+    <div class="grp"><span class="eyebrow">เลขที่ออกน้อยที่สุดของแต่ละหลัก</span><div class="digits">${lows.map(t => `<span class="dg">${t[0]}<small>${t.length > 1 ? "หรือ " + t.slice(1).join(",") : "&nbsp;"}</small></span>`).join("")}</div></div>`;
+}
+
+function renderRows(rows, q) {
+  $("count").textContent = q ? `พบ ${rows.length} งวดที่มีเลข ${q}` : `${rows.length} งวด`;
+  $("rows").innerHTML = rows.slice(0, shown).map(r => `<tr>
+    <td>${fmt(r.d)}${TRAVEL[r.d] ? ` <span class="badge">สัญจร ${TRAVEL[r.d]}</span>` : ""}</td>
+    <td class="f">${hl(r.f, q, "f")}</td>
+    <td class="${r.tf ? "" : "dim"}">${r.tf ? r.tf.map(x => `<span class="num">${hl(x, q, "3")}</span>`).join("") : "ไม่มีรางวัลนี้"}</td>
+    <td>${r.tl.map(x => `<span class="num">${hl(x, q, "3")}</span>`).join("")}</td>
+    <td class="t">${hl(r.t, q, "2")}</td></tr>`).join("") ||
+    `<tr><td colspan="5" class="dim">ไม่พบงวดที่ตรงกับเลขนี้ในช่วงปีที่เลือก ลองขยายช่วงปีหรือเปลี่ยนเลข</td></tr>`;
+  $("more").hidden = rows.length <= shown;
+  $("more").textContent = `แสดงเพิ่ม (เหลืออีก ${rows.length - shown} งวด)`;
+}
+
+/* ---------- backtest ---------- */
+const TICKET = 80;
+const KINDS = {
+  "2":  { label: "เลขท้าย 2 ตัว", len: 2, get: r => [r.t], pay: 2000, from: "" },
+  "3l": { label: "เลขท้าย 3 ตัว", len: 3, get: r => r.tl, pay: 4000, from: "2015-09-01" },
+  "3f": { label: "เลขหน้า 3 ตัว", len: 3, get: r => r.tf || [], pay: 4000, from: "2015-09-01" },
+};
+const uniq = a => [...new Set(a)];
+const rev = s => s.split("").reverse().join("");
+function perms(s) {
+  if (s.length <= 1) return [s];
+  const out = [];
+  for (let i = 0; i < s.length; i++) for (const p of perms(s.slice(0, i) + s.slice(i + 1))) out.push(s[i] + p);
+  return uniq(out);
+}
+// per-draw chance that at least one of m distinct picks wins
+function theory(kind, m) {
+  if (kind === "2") return m / 100;
+  return 1 - Math.pow(1 - m / 1000, 2); // two winning numbers per draw
+}
+function countsBefore(hist, i, k) {
+  const c = new Map();
+  for (let j = 0; j < i; j++) for (const x of k.get(hist[j])) c.set(x, (c.get(x) || 0) + 1);
+  return c;
+}
+const STRATS = [
+  { id: "same", name: "ซื้อเลขเดิมตามงวดก่อน",
+    desc: () => "ซื้อเลขที่เพิ่งออกงวดที่แล้ว",
+    pick: (h, i, k) => uniq(k.get(h[i - 1])) },
+  { id: "rev", name: "กลับเลขงวดก่อน",
+    desc: kk => kk === "2" ? "งวดก่อนออก 83 ซื้อ 38" : "งวดก่อนออก 792 ซื้อ 297",
+    pick: (h, i, k) => uniq(k.get(h[i - 1]).map(rev)) },
+  { id: "perm", name: kk => kk === "2" ? "เลขเดิม + กลับ (19 ประตู)" : "6 กลับเลขงวดก่อน",
+    desc: kk => kk === "2" ? "ซื้อทั้ง 83 และ 38" : "ซื้อทุกการสลับหลักของเลขงวดก่อน เช่น 792 → 279, 297, 729, 792, 927, 972",
+    pick: (h, i, k) => uniq(k.get(h[i - 1]).flatMap(perms)) },
+  { id: "first", name: "เลขจากรางวัลที่ 1 งวดก่อน",
+    desc: kk => kk === "2" ? "2 ตัวท้ายของรางวัลที่ 1" : kk === "3l" ? "3 ตัวท้ายของรางวัลที่ 1" : "3 ตัวหน้าของรางวัลที่ 1",
+    pick: (h, i, k, kk) => { const f = h[i - 1].f; return [kk === "2" ? f.slice(-2) : kk === "3l" ? f.slice(-3) : f.slice(0, 3)]; } },
+  { id: "hot", name: "เลขออกบ่อยที่สุดสะสม",
+    desc: () => "ซื้อเลขที่ออกบ่อยที่สุดจนถึงงวดก่อน (เท่ากันเลือกเลขน้อยสุด)",
+    pick: (h, i, k) => {
+      const c = countsBefore(h, i, k); let best = null, bc = -1;
+      for (const [x, n] of c) if (n > bc || (n === bc && x < best)) { best = x; bc = n; }
+      return best ? [best] : [];
+    } },
+  { id: "cold", name: "เลขที่ไม่ออกนานที่สุด",
+    desc: () => "เชื่อว่าเลขที่หายไปนานใกล้จะออก (เท่ากันเลือกเลขน้อยสุด)",
+    pick: (h, i, k) => {
+      const last = new Map();
+      for (let j = 0; j < i; j++) for (const x of k.get(h[j])) last.set(x, j);
+      const N = 10 ** k.len; let best = null, bl = Infinity;
+      for (let n = 0; n < N; n++) {
+        const x = String(n).padStart(k.len, "0"), l = last.has(x) ? last.get(x) : -1;
+        if (l < bl) { bl = l; best = x; }
+      }
+      return [best];
+    } },
+  { id: "date", name: "เลขวันที่ออกรางวัล", only: "2",
+    desc: () => "งวดวันที่ 16 ซื้อ 16 งวดวันที่ 1 ซื้อ 01",
+    pick: (h, i) => [h[i].d.slice(8, 10)] },
+  { id: "lastyear", name: "เลขงวดเดียวกันของปีที่แล้ว",
+    desc: () => "ดูว่างวดเดือนเดียวกันต้นเดือน/กลางเดือนของปีก่อนออกเลขอะไร แล้วซื้อเลขนั้น",
+    pick: (h, i, k) => {
+      const t = h[i].d, y = +t.slice(0, 4) - 1, m = t.slice(5, 7), half = +t.slice(8, 10) > 10;
+      for (let j = i - 1; j >= 0; j--) {
+        const d = h[j].d, dy = +d.slice(0, 4);
+        if (dy < y) break;
+        if (dy === y && d.slice(5, 7) === m && (+d.slice(8, 10) > 10) === half) return uniq(k.get(h[j]));
+      }
+      return [];
+    } },
+  { id: "samedate", name: "เลขเด่นของงวดวันนี้ทุกปี",
+    desc: () => "รวมทุกปีที่ผ่านมาเฉพาะงวดเดือนและครึ่งเดือนเดียวกัน แล้วเลือกเลขที่ออกบ่อยที่สุด (เท่ากันเลือกเลขน้อยสุด)",
+    pick: (h, i, k) => {
+      const t = h[i].d, m = t.slice(5, 7), half = +t.slice(8, 10) > 10, c = new Map();
+      for (let j = 0; j < i; j++) {
+        const d = h[j].d;
+        if (d.slice(5, 7) === m && (+d.slice(8, 10) > 10) === half) for (const x of k.get(h[j])) c.set(x, (c.get(x) || 0) + 1);
+      }
+      let best = null, bc = -1;
+      for (const [x, n] of c) if (n > bc || (n === bc && x < best)) { best = x; bc = n; }
+      return best ? [best] : [];
+    } },
+  { id: "travel", name: "เลขเด่นหวยสัญจร",
+    desc: () => "เลขที่ออกบ่อยที่สุดเฉพาะงวดที่ออกรางวัลต่างจังหวัด (เท่ากันเลือกเลขน้อยสุด)",
+    pick: (h, i, k) => {
+      const c = new Map();
+      for (let j = 0; j < i; j++) if (TRAVEL[h[j].d]) for (const x of k.get(h[j])) c.set(x, (c.get(x) || 0) + 1);
+      let best = null, bc = -1;
+      for (const [x, n] of c) if (n > bc || (n === bc && x < best)) { best = x; bc = n; }
+      return best ? [best] : [];
+    } },
+  { id: "sum", name: "ผลรวมรางวัลที่ 1 งวดก่อน", only: "2",
+    desc: () => "บวกเลข 6 หลักของรางวัลที่ 1 งวดก่อน เช่น 272375 → 2+7+2+3+7+5 = 26",
+    pick: (h, i) => [String([...h[i - 1].f].reduce((s, c) => s + +c, 0) % 100).padStart(2, "0")] },
+  { id: "mine", name: "เลขของฉัน",
+    desc: () => "ซื้อเลขเดียวกันทุกงวด",
+    pick: (h, i, k) => { const v = $("mine").value.replace(/\D/g, ""); return v.length === k.len ? [v] : null; } },
+];
+
+let simKind = "2";
+try { const s = localStorage.getItem("simKind"); if (KINDS[s]) simKind = s; } catch (e) {}
+
+function backtest(kk, a, b) {
+  const k = KINDS[kk];
+  const hist = DATA.filter(r => r.d >= k.from && k.get(r).length);
+  return STRATS.filter(s => !s.only || s.only === kk).map(s => {
+    const res = { s, tested: 0, tickets: 0, hitDraws: 0, hitTickets: 0, th: 0, lastHit: null, off: false };
+    for (let i = 1; i < hist.length; i++) {
+      const cur = hist[i], y = be(cur.d);
+      if (y < a || y > b) continue;
+      const picks = s.pick(hist, i, k, kk);
+      if (picks === null) { res.off = true; break; }
+      if (!picks.length) continue;
+      const win = k.get(cur);
+      const m = picks.filter(p => win.includes(p)).length;
+      const n = win.reduce((acc, w) => acc + (picks.includes(w) ? 1 : 0), 0); // tickets paid (a number drawn twice pays twice)
+      res.tested++; res.tickets += picks.length; res.th += theory(kk, picks.length);
+      if (m) { res.hitDraws++; res.hitTickets += n; res.lastHit = cur.d; }
+    }
+    return res;
+  });
+}
+const baht = n => n.toLocaleString("th-TH");
+const pct = x => (x * 100).toFixed(x < 0.01 ? 2 : 1) + "%";
+
+function renderSim(a, b) {
+  document.querySelectorAll("#sim .tabs button").forEach(btn => btn.setAttribute("aria-selected", btn.dataset.k === simKind));
+  const k = KINDS[simKind];
+  $("mine").maxLength = k.len;
+  $("mine").placeholder = k.len === 2 ? "เช่น 59" : "เช่น 159";
+  const results = backtest(simKind, a, b);
+  const tested = results.find(r => r.tested)?.tested || 0;
+  $("sim-sub").textContent = `ถ้าใช้แต่ละสูตรซื้อ${k.label}ทุกงวด จะถูกกี่ครั้ง · ทดสอบ ${tested} งวด ปี ${Math.max(a, k.from ? 2558 : 0)}–${b}`;
+  $("sim-rows").innerHTML = results.map(r => {
+    const s = r.s, name = typeof s.name === "function" ? s.name(simKind) : s.name;
+    const head = `<td class="sname">${name}<span class="sdesc">${s.desc(simKind)}</span></td>`;
+    if (r.off) return `<tr>${head}<td colspan="8" class="dim">พิมพ์เลข ${k.len} หลักในช่อง "เลขของฉัน" เพื่อดูผล</td></tr>`;
+    if (!r.tested) return `<tr>${head}<td colspan="8" class="dim">ไม่มีงวดให้ทดสอบในช่วงปีนี้</td></tr>`;
+    const rate = r.hitDraws / r.tested, th = r.th / r.tested;
+    const spent = r.tickets * TICKET, won = r.hitTickets * k.pay, net = won - spent;
+    const perDraw = r.tickets / r.tested;
+    return `<tr>${head}
+      <td class="r">${Number.isInteger(perDraw) ? perDraw : perDraw.toFixed(1)} ใบ</td>
+      <td class="r">${r.hitDraws}/${r.tested} งวด</td>
+      <td class="r"><span class="rate ${rate > th ? "up" : rate < th ? "down" : ""}">${pct(rate)}</span></td>
+      <td class="r">${pct(th)}</td>
+      <td class="r">${baht(spent)}</td>
+      <td class="r">${baht(won)}</td>
+      <td class="r ${net >= 0 ? "gain" : "loss"}">${net >= 0 ? "+" : "−"}${baht(Math.abs(net))}</td>
+      <td>${r.lastHit ? fmt(r.lastHit) : '<span class="dim">ไม่เคย</span>'}</td></tr>`;
+  }).join("");
+}
+
+function render(resetPage) {
+  if (resetPage) shown = PAGE;
+  const { a, b, q, inRange, rows } = current();
+  renderStats(inRange, a, b, q);
+  renderPos(inRange, a, b);
+  renderSim(a, b);
+  renderRows(rows, q);
+}
+/* ---------- first-prize checker ---------- */
+const C6 = [1, 6, 15, 20, 15, 6, 1];
+const binom = k => C6[k] * Math.pow(0.1, k) * Math.pow(0.9, 6 - k); // chance k of 6 positions match at random
+function checkSummary(v) {
+  const N = draws.length;
+  const posHit = [0, 0, 0, 0, 0, 0], dist = new Array(7).fill(0);
+  let t2 = 0, l3 = 0, f3 = 0, f3n = 0, nb = 0, any = 0;
+  for (const r of draws) {
+    let m = 0;
+    for (let p = 0; p < 6; p++) if (v[p] === r.f[p]) { posHit[p]++; m++; }
+    dist[m]++;
+    const w2 = v.slice(4) === r.t, wl = r.tl.includes(v.slice(3)), wf = !!r.tf && r.tf.includes(v.slice(0, 3));
+    const wn = Math.abs(+v - +r.f) === 1;
+    if (r.tf) f3n++;
+    t2 += w2; l3 += wl; f3 += wf; nb += wn;
+    if (m === 6 || w2 || wl || wf || wn) any++;
+  }
+  const row = (label, k, n, th) => `<tr><td>${label}</td><td class="r">${k}/${n} งวด</td><td class="r"><span class="rate">${pct(k / n)}</span></td><td class="r dim">${th}</td></tr>`;
+  const posCells = [...v].map((d, p) =>
+    `<span class="dg" title="หลักที่ ${p + 1} ออกเลข ${d} ${posHit[p]} ครั้ง">${d}<small>${(posHit[p] / N * 100).toFixed(1)}%</small></span>`).join("");
+  const distRows = [6, 5, 4, 3, 2, 1, 0].map(k =>
+    `<tr><td>ตรง ${k} หลัก${k === 6 ? " (ถูกรางวัลที่ 1)" : ""}</td><td class="r">${dist[k]} งวด</td><td class="r"><span class="rate">${pct(dist[k] / N)}</span></td><td class="r dim">${pct(binom(k))}</td></tr>`).join("");
+  return `<div class="cgroup">
+    <h3>สถิติเลข ${v} จาก ${N} งวด</h3>
+    <div class="grp"><span class="eyebrow">แต่ละหลัก เลขของคุณเคยออกตรงตำแหน่งกี่ % (ปกติ 10%)</span><div class="digits">${posCells}</div></div>
+    <div class="tablebox"><table class="sumtable">
+      <thead><tr><th>ถ้าถือเลขนี้ทุกงวด</th><th class="r">ถูก</th><th class="r">ถูกจริง</th><th class="r">ปกติ</th></tr></thead>
+      <tbody>
+        ${row("รางวัลที่ 1", dist[6], N, "0.0001%")}
+        ${row("รางวัลข้างเคียงรางวัลที่ 1", nb, N, "0.0002%")}
+        ${row(`เลขหน้า 3 ตัว (${v.slice(0, 3)})`, f3, f3n, "0.2%")}
+        ${row(`เลขท้าย 3 ตัว (${v.slice(3)})`, l3, N, "0.2–0.4%")}
+        ${row(`เลขท้าย 2 ตัว (${v.slice(4)})`, t2, N, "1%")}
+        ${row("ถูกอย่างน้อย 1 รางวัลข้างบน", any, N, "ประมาณ 1.4%")}
+      </tbody>
+      <tbody class="dist"><tr><th colspan="4">เทียบรางวัลที่ 1 ทีละหลัก ตรงกี่หลัก</th></tr>${distRows}</tbody>
+    </table></div>
+  </div>`;
+}
+function renderCheck() {
+  const boxes = [0, 1, 2, 3, 4, 5].map(i => $("mynum-" + i).value);
+  const out = $("check-out");
+  const filled = boxes.filter(Boolean).length;
+  const v = filled === 6 ? boxes.join("") : "x".repeat(filled);
+  if (v.length !== 6) {
+    out.innerHTML = `<p class="dim">${v.length ? `กรอกอีก ${6 - v.length} หลัก` : "ตัวอย่าง: ลองกรอกเลขสลากที่ซื้อไว้ หรือเลขทะเบียนรถ เบอร์โทร 6 ตัวท้าย"}</p>`;
+    return;
+  }
+  const groups = [[], [], [], []]; // wrong digits 0..3
+  const near = []; // ±1 neighbour prize
+  for (const r of draws) {
+    const wrong = [];
+    for (let p = 0; p < 6; p++) if (v[p] !== r.f[p]) wrong.push(p);
+    if (wrong.length <= 3) groups[wrong.length].push({ r, wrong });
+    const diff = +v - +r.f;
+    if (diff === 1 || diff === -1) near.push(r);
+  }
+  const card = ({ r, wrong }) => {
+    const digits = [...v].map((c, p) => wrong.includes(p)
+      ? `<span class="dg bad" title="หลักที่ ${p + 1}: ออก ${r.f[p]}">${c}<small>ออก ${r.f[p]}</small></span>`
+      : `<span class="dg">${c}<small>&nbsp;</small></span>`).join("");
+    const why = wrong.length
+      ? "ผิด" + wrong.map(p => `หลักที่ ${p + 1} (คุณ ${v[p]} ออก ${r.f[p]})`).join(", ")
+      : "ตรงทุกหลัก";
+    return `<div class="hit${wrong.length ? "" : " win"}"><span class="when">งวด ${fmt(r.d, true)}${TRAVEL[r.d] ? ` <span class="badge">สัญจร ${TRAVEL[r.d]}</span>` : ""} · รางวัลที่ 1 <span class="num">${r.f}</span></span>
+      <div class="digits" aria-hidden="true">${digits}</div><span class="why">${why}</span></div>`;
+  };
+  const titles = ["ถูกรางวัลที่ 1", "เฉียด! ผิด 1 หลัก", "ผิด 2 หลัก", "ผิด 3 หลัก"];
+  let html = "";
+  groups.forEach((g, i) => {
+    if (!g.length) return;
+    html += `<div class="cgroup"><h3>${titles[i]} <small>${g.length} งวด</small></h3><div class="hits">${g.map(card).join("")}</div></div>`;
+  });
+  if (near.length) html += `<div class="cgroup"><h3>ถูกรางวัลข้างเคียงรางวัลที่ 1 <small>เลขห่าง 1 จากรางวัลที่ 1</small></h3><div class="hits">${
+    near.map(r => `<div class="hit win"><span class="when">งวด ${fmt(r.d, true)}</span><span>รางวัลที่ 1 ออก <span class="num">${r.f}</span> เลขคุณ <span class="num">${v}</span></span></div>`).join("")}</div></div>`;
+  if (!groups[0].length && !groups[1].length && !groups[2].length && !groups[3].length && !near.length) {
+    html = `<p class="dim">ไม่มีงวดไหนที่รางวัลที่ 1 ใกล้เลข ${v} ถึงขั้นผิดไม่เกิน 3 หลัก</p>`;
+  }
+  out.innerHTML = checkSummary(v) + html;
+}
+{
+  const boxes = [0, 1, 2, 3, 4, 5].map(i => $("mynum-" + i));
+  const fillFrom = (start, text) => {
+    const digits = text.replace(/\D/g, "").slice(0, 6 - start);
+    [...digits].forEach((c, k) => { boxes[start + k].value = c; });
+    boxes[Math.min(5, start + digits.length)].focus();
+  };
+  boxes.forEach((box, i) => {
+    box.addEventListener("input", () => {
+      const d = box.value.replace(/\D/g, "");
+      if (d.length > 1) { box.value = ""; fillFrom(i, d); }      // typed or autofilled several digits
+      else { box.value = d; if (d && i < 5) boxes[i + 1].focus(); }
+      renderCheck();
+    });
+    box.addEventListener("keydown", e => {
+      if (e.key === "Backspace" && !box.value && i > 0) { boxes[i - 1].value = ""; boxes[i - 1].focus(); e.preventDefault(); renderCheck(); }
+      else if (e.key === "ArrowLeft" && i > 0) { boxes[i - 1].focus(); e.preventDefault(); }
+      else if (e.key === "ArrowRight" && i < 5) { boxes[i + 1].focus(); e.preventDefault(); }
+    });
+    box.addEventListener("focus", () => box.select());
+    box.addEventListener("paste", e => {
+      const t = (e.clipboardData || window.clipboardData)?.getData("text") || "";
+      if (!t) return;
+      e.preventDefault(); fillFrom(i, t); renderCheck();
+    });
+  });
+  $("mynum-clear").addEventListener("click", () => { boxes.forEach(b => { b.value = ""; }); boxes[0].focus(); renderCheck(); });
+}
+renderCheck();
+
+/* ---------- best-stat 6-digit numbers ---------- */
+// score = times the number would have won front-3 + back-3 + back-2 over the given draws.
+// The front half and back half are independent, so pick the best of each (1,000 options apiece) and combine.
+function bestNumbers(list, k) {
+  const f3 = new Map(), l3 = new Map(), t2 = new Map(), pos = [...Array(6)].map(() => new Array(10).fill(0));
+  const inc = (m, x) => m.set(x, (m.get(x) || 0) + 1);
+  for (const r of list) {
+    (r.tf || []).forEach(x => inc(f3, x)); r.tl.forEach(x => inc(l3, x)); inc(t2, r.t);
+    for (let p = 0; p < 6; p++) pos[p][+r.f[p]]++;
+  }
+  const front = [], back = [];
+  for (let n = 0; n < 1000; n++) {
+    const s = String(n).padStart(3, "0");
+    front.push({ s, wins: f3.get(s) || 0, tie: pos[0][+s[0]] + pos[1][+s[1]] + pos[2][+s[2]] });
+    const l = l3.get(s) || 0, t = t2.get(s.slice(1)) || 0;
+    back.push({ s, wins: l + t, l, t, tie: pos[3][+s[0]] + pos[4][+s[1]] + pos[5][+s[2]] });
+  }
+  const order = (a, b) => b.wins - a.wins || b.tie - a.tie || a.s.localeCompare(b.s);
+  front.sort(order); back.sort(order);
+  const combos = [];
+  for (const f of front.slice(0, k)) for (const b of back.slice(0, k))
+    combos.push({ num: f.s + b.s, wins: f.wins + b.wins, f3: f.wins, l3: b.l, t2: b.t, tie: f.tie + b.tie });
+  combos.sort((a, b) => b.wins - a.wins || b.tie - a.tie || a.num.localeCompare(b.num));
+  return combos.slice(0, k);
+}
+function winsIn(num, list) {
+  let w = 0, money = 0;
+  for (const r of list) {
+    if (r.tf && r.tf.includes(num.slice(0, 3))) { w++; money += 4000; }
+    if (r.tl.includes(num.slice(3))) { w++; money += 4000; }
+    if (r.t === num.slice(4)) { w++; money += 2000; }
+    if (r.f === num) { w++; money += 6000000; }
+  }
+  return { w, money };
+}
+{
+  const best = bestNumbers(DATA, 5);
+  $("best-list").innerHTML = best.map((b, i) => {
+    const { money } = winsIn(b.num, DATA);
+    return `<button type="button" class="bestbtn${i ? "" : " first"}" data-n="${b.num}">
+      <span class="num">${b.num}</span>
+      <small>ถูก ${b.wins} ครั้งใน ${DATA.length} งวด · หน้า 3 ตัว ${b.f3} · ท้าย 3 ตัว ${b.l3} · ท้าย 2 ตัว ${b.t2}</small>
+      <small>ได้รางวัลรวม ${baht(money)} บาท จากค่าสลาก ${baht(DATA.length * TICKET)} บาท</small></button>`;
+  }).join("");
+  // fair test: choose with data up to the end of 2566 only, then hold it from 2567 onward
+  const cut = "2024-01-01";
+  const train = DATA.filter(r => r.d < cut), test = DATA.filter(r => r.d >= cut);
+  const pick = bestNumbers(train, 1)[0];
+  const res = winsIn(pick.num, test);
+  const expected = test.length * (0.01 + 0.002 + 0.002); // back-2 1% + back-3 0.2% + front-3 0.2% per draw
+  $("best-test").innerHTML = `<strong>ทดสอบแบบไม่โกง:</strong> ถ้าใช้วิธีนี้เลือกเลขด้วยข้อมูลถึงสิ้นปี 2566 จะได้ <span class="num">${pick.num}</span>
+    (ตอนนั้นถูก ${pick.wins} ครั้ง) แล้วถือจริงตั้งแต่ปี 2567 อีก ${test.length} งวด ถูก ${res.w} ครั้ง
+    ได้รางวัล ${baht(res.money)} บาท จากค่าสลาก ${baht(test.length * TICKET)} บาท ส่วนเลขทั่วไปจะถูกเฉลี่ยประมาณ ${expected.toFixed(1)} ครั้ง
+    ${res.w > expected
+      ? `รอบนี้ถูกมากกว่าค่าเฉลี่ย แต่ ${test.length} งวดยังน้อยเกินกว่าจะบอกได้ว่าเป็นเพราะวิธีเลือก หรือแค่โชค`
+      : `เลขที่สถิติดีในอดีตจึงไม่ได้ถูกบ่อยกว่าเลขอื่นในงวดต่อมา`}
+    ส่วนตัวเลขกำไรในรายการด้านบนเกิดจากการเลือกเลขหลังรู้ผลแล้ว จึงดูดีเกินจริงเสมอ ทุกเลขมีโอกาสถูกรางวัลที่ 1 เท่ากัน คือ 1 ใน 1,000,000`;
+  $("best-list").addEventListener("click", e => {
+    const b = e.target.closest(".bestbtn"); if (!b) return;
+    [...b.dataset.n].forEach((c, i) => { $("mynum-" + i).value = c; });
+    renderCheck();
+  });
+}
+
+/* ---------- next draw ---------- */
+const pad2 = n => String(n).padStart(2, "0");
+function nextDrawDate(d) {
+  const y = +d.slice(0, 4), m = +d.slice(5, 7), dd = +d.slice(8, 10);
+  if (m === 12 && dd >= 30) return `${y + 1}-01-17`;
+  if (m === 12 && dd >= 16) return `${y}-12-30`;
+  if (dd < 16) return `${y}-${pad2(m)}-${m === 1 ? 17 : 16}`;
+  return `${y}-${pad2(m + 1)}-${m + 1 === 5 ? "02" : "01"}`;
+}
+const NEXT = nextDrawDate(latest.d);
+const NEXT_KINDS = ["2", "3f", "3l"];
+const nextStrats = STRATS.filter(s => s.id !== "mine");
+let nextSel = new Set(nextStrats.map(s => s.id));
+try { const v = JSON.parse(localStorage.getItem("nextSel")); if (Array.isArray(v)) nextSel = new Set(v); } catch (e) {}
+
+// full-history hit rate of each formula, per kind
+const RATES = {};
+for (const kk of NEXT_KINDS) for (const r of backtest(kk, 0, 99999)) {
+  if (r.tested) RATES[kk + ":" + r.s.id] = { rate: r.hitDraws / r.tested, th: r.th / r.tested, per: r.tickets / r.tested };
+}
+// picks of each formula for the next draw
+const NEXT_PICKS = {};
+for (const kk of NEXT_KINDS) {
+  const k = KINDS[kk];
+  const h = DATA.filter(r => r.d >= k.from && k.get(r).length).concat([{ d: NEXT }]);
+  for (const s of nextStrats) {
+    if (s.only && s.only !== kk) continue;
+    NEXT_PICKS[kk + ":" + s.id] = s.pick(h, h.length - 1, k, kk);
+  }
+}
+$("next-date").textContent = `งวดวันที่ ${fmt(NEXT, true)} (อาจเลื่อนถ้าตรงวันหยุด)`;
+
+function renderNext() {
+  $("next-chips").innerHTML = nextStrats.map(s =>
+    `<button type="button" class="chip" data-id="${s.id}" aria-pressed="${nextSel.has(s.id)}">${typeof s.name === "function" ? s.name("2") : s.name}</button>`).join("");
+  const chosen = nextStrats.filter(s => nextSel.has(s.id));
+  // consensus: how many chosen formulas point at each number
+  $("next-consensus").innerHTML = NEXT_KINDS.map(kk => {
+    const c = new Map();
+    for (const s of chosen) for (const x of NEXT_PICKS[kk + ":" + s.id] || []) c.set(x, (c.get(x) || 0) + 1);
+    const list = [...c.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
+    return `<div class="cbox"><span class="eyebrow">${KINDS[kk].label}</span><div class="cnums">${
+      list.length ? list.map(([x, n]) => `<span class="cnum${n > 1 ? " multi" : ""}">${x}<small>${n} สูตร</small></span>`).join("")
+                  : '<span class="dim">เลือกสูตรอย่างน้อย 1 สูตร</span>'}</div></div>`;
+  }).join("");
+  $("next-rows").innerHTML = chosen.map(s => {
+    const cells = NEXT_KINDS.map(kk => {
+      const p = NEXT_PICKS[kk + ":" + s.id];
+      if (!p) return `<td class="dim">ใช้กับเลข 2 ตัวเท่านั้น</td>`;
+      if (!p.length) return `<td class="dim">ไม่มีข้อมูล</td>`;
+      const r = RATES[kk + ":" + s.id];
+      const bt = r ? `<span class="bt">ย้อนหลังถูก ${pct(r.rate)} · ปกติ ${pct(r.th)}</span>` : "";
+      return `<td class="picks">${p.join(" ")}${bt}</td>`;
+    }).join("");
+    const name = typeof s.name === "function" ? s.name("2") + (s.id === "perm" ? " / 6 กลับ" : "") : s.name;
+    const desc = s.id === "first" ? "2 ตัวท้าย, 3 ตัวหน้า และ 3 ตัวท้ายของรางวัลที่ 1 ตามช่อง" : s.desc("2");
+    return `<tr><td class="sname">${name}<span class="sdesc">${desc}</span></td>${cells}</tr>`;
+  }).join("") || `<tr><td colspan="4" class="dim">เลือกสูตรด้านบนเพื่อดูเลข</td></tr>`;
+}
+$("next-chips").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  nextSel.has(b.dataset.id) ? nextSel.delete(b.dataset.id) : nextSel.add(b.dataset.id);
+  try { localStorage.setItem("nextSel", JSON.stringify([...nextSel])); } catch (err) {}
+  renderNext();
+});
+renderNext();
+
+document.querySelector("#sim .tabs").addEventListener("click", e => {
+  const btn = e.target.closest("button"); if (!btn) return;
+  simKind = btn.dataset.k;
+  try { localStorage.setItem("simKind", simKind); } catch (err) {}
+  $("mine").value = "";
+  const { a, b } = current(); renderSim(a, b);
+});
+$("mine").addEventListener("input", () => { const { a, b } = current(); renderSim(a, b); });
+
+$("from").addEventListener("change", () => render(true));
+$("kindf").addEventListener("change", () => render(true));
+$("to").addEventListener("change", () => render(true));
+$("q").addEventListener("input", () => render(true));
+$("more").addEventListener("click", () => { shown += PAGE * 2; render(false); });
+$("heat").addEventListener("click", e => {
+  const c = e.target.closest(".cell"); if (!c) return;
+  $("q").value = $("q").value === c.dataset.n ? "" : c.dataset.n;
+  render(true);
+});
+render(true);
+</script>
