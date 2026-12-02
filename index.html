@@ -165,6 +165,16 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 3px; paddi
 .bestbtn.first { border-color: var(--accent); }
 .bestbtn .num { font-weight: 600; font-size: 1.4rem; letter-spacing: .14em; color: var(--accent); }
 .bestbtn small { color: var(--muted); font-size: .76rem; }
+#pick-out { display: grid; gap: 12px; }
+.pickcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.pickcard { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.pickcard.first { border-color: var(--accent); }
+.pickcard .num6 { font-family: var(--f-num); font-weight: 600; font-size: 1.6rem; letter-spacing: .12em; color: var(--accent); }
+.pickcard .num6 span { color: var(--muted); }
+.pickcard .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.pickcard ul { margin: 0; padding-left: 18px; font-size: .84rem; color: var(--muted); display: grid; gap: 3px; }
+.pickcard ul strong { color: var(--ink); }
+.pickcard .more { justify-self: start; padding: 6px 14px; font-size: .85rem; }
 .callout-sm { margin: 0; font-size: .85rem; color: var(--muted); border-left: 3px solid var(--teal); padding-left: 10px; max-width: 80ch; }
 .callout-sm strong { color: var(--ink); }
 .sumtable { min-width: 460px; }
@@ -215,6 +225,24 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 3px; paddi
       <div class="prize-row"><span class="eyebrow">เลขท้าย 3 ตัว</span><div class="vals" id="l-tl"></div></div>
       <div class="prize-row"><span class="eyebrow">เลขท้าย 2 ตัว</span><div class="vals two" id="l-t"></div></div>
     </div>
+  </section>
+
+  <section class="panel" id="pick" aria-label="งวดนี้ซื้อเลขอะไรดี">
+    <div>
+      <span class="eyebrow" id="pick-date"></span>
+      <h2>งวดนี้ซื้อเลขอะไรดี</h2>
+      <p class="sub">พิมพ์เลขท้าย 3 ตัวที่ชอบ ระบบจะหาเลขหน้า 3 ตัวมาจับคู่เป็นเลข 6 หลัก พร้อมเหตุผลและข้อมูลย้อนหลังที่ใช้</p>
+    </div>
+    <div class="field">
+      <label for="pick-0">เลขท้าย 3 ตัวของคุณ</label>
+      <div class="otp" id="pickbox" role="group" aria-label="เลขท้าย 3 ตัว">
+        <input id="pick-0" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="หลักที่ 4">
+        <input id="pick-1" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="หลักที่ 5">
+        <input id="pick-2" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="หลักที่ 6">
+        <button type="button" class="more" id="pick-clear">ล้าง</button>
+      </div>
+    </div>
+    <div id="pick-out"></div>
   </section>
 
   <section class="panel" id="check" aria-label="ตรวจรางวัลที่ 1">
@@ -920,4 +948,137 @@ $("heat").addEventListener("click", e => {
   render(true);
 });
 render(true);
+
+/* ---------- this draw: back-3 → suggested front-3 ---------- */
+const PICK_SRC = { pair: "เคยออกคู่กัน", perm: "กลับเลข", hot: "ออกบ่อย", formula: "สูตรงวดหน้า", pos: "หลักที่ออกบ่อย" };
+// reasons tied to the typed back number weigh more than general ones, so the list depends on what was typed
+const PICK_W = { pair: 3, perm: 2, hot: 1, formula: 1, pos: 1 };
+function pickFronts(B) {
+  const tfDraws = DATA.filter(r => r.tf), N = tfDraws.length;
+  const fc = new Map(), fLast = new Map();
+  for (const r of tfDraws) for (const x of r.tf) {
+    fc.set(x, (fc.get(x) || 0) + 1);
+    if (!fLast.has(x) || r.d > fLast.get(x)) fLast.set(x, r.d);
+  }
+  const cand = new Map();
+  const add = (s, src, text) => {
+    let c = cand.get(s);
+    if (!c) cand.set(s, c = { s, src: new Map() });
+    if (!c.src.has(src)) c.src.set(src, []);
+    if (!c.src.get(src).includes(text)) c.src.get(src).push(text);
+  };
+  // 1. draws where B came out as a back-3 prize or as the last 3 digits of the first prize
+  for (const r of DATA) {
+    const asF = r.f.slice(3) === B, asL = r.tl.includes(B);
+    if (!asF && !asL) continue;
+    const how = asF ? `3 ตัวท้ายของรางวัลที่ 1 (${r.f})` : "เลขท้าย 3 ตัว";
+    for (const x of r.tf || []) add(x, "pair", `${fmt(r.d, true)}: ${B} ออกเป็น${how} และเลขหน้า 3 ตัวงวดนั้นคือ ${x}`);
+    if (!asF) add(r.f.slice(0, 3), "pair", `${fmt(r.d, true)}: ${B} ออกเป็น${how} และรางวัลที่ 1 งวดนั้นคือ ${r.f}`);
+  }
+  // 2. permutations of B that have come out as a front-3 number (the plain reverse is always kept)
+  const rv = rev(B);
+  for (const p of perms(B)) {
+    const n = fc.get(p) || 0;
+    if (!n && p !== rv) continue;
+    const what = p === B ? `ใช้เลขเดียวกับเลขท้าย` : p === rv ? `กลับเลข ${B} เป็น ${p}` : `สลับหลักของ ${B} เป็น ${p}`;
+    add(p, "perm", `${what} · เลขนี้เคยออกเป็นเลขหน้า 3 ตัว ${n} ครั้ง`);
+  }
+  // 3. most frequent front-3 numbers
+  const hot = [...fc].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
+  for (const [x, n] of hot) add(x, "hot", `ติดอันดับเลขหน้า 3 ตัวที่ออกบ่อยที่สุด: ${n} ครั้งใน ${N} งวด (เลขทั่วไปเฉลี่ย ≈ ${(N * 2 / 1000).toFixed(1)} ครั้ง)`);
+  // 4. next-draw picks of the formulas in "วิเคราะห์เลขงวดหน้า"
+  for (const id of ["same", "lastyear", "samedate", "travel", "hot"]) {
+    const s = STRATS.find(x => x.id === id), rt = RATES["3f:" + id];
+    for (const x of NEXT_PICKS["3f:" + id] || []) {
+      const name = typeof s.name === "function" ? s.name("3f") : s.name;
+      add(x, "formula", `สูตร "${name}" ให้เลขนี้` + (rt ? (rt.rate ? ` · สูตรนี้ย้อนหลังถูก ${pct(rt.rate)} ของงวด (โอกาสปกติ ${pct(rt.th)})` : ` · สูตรนี้ย้อนหลังยังไม่เคยถูกเลขหน้า (โอกาสปกติ ${pct(rt.th)} ต่องวด)`) : ""));
+    }
+  }
+  // 5. most frequent digit at first-prize positions 1–3
+  const pos = [0, 1, 2].map(p => { const c = new Array(10).fill(0); DATA.forEach(r => c[+r.f[p]]++); return c; });
+  const topD = pos.map(c => c.indexOf(Math.max(...c)));
+  add(topD.join(""), "pos", `รางวัลที่ 1 ` + topD.map((d, p) => `หลักที่ ${p + 1} ออกเลข ${d} บ่อยสุด ${pct(pos[p][d] / DATA.length)}`).join(", ") + ` (ปกติ 10%)`);
+
+  const list = [...cand.values()].map(c => ({ ...c, n: fc.get(c.s) || 0, last: fLast.get(c.s) || null,
+    w: [...c.src.keys()].reduce((t, k) => t + PICK_W[k], 0) }));
+  list.sort((a, b) => b.w - a.w || b.n - a.n || a.s.localeCompare(b.s));
+  // keep the list mixed: at most 2 cards whose strongest reason is the same kind
+  const per = {}, out = [];
+  for (const c of list) {
+    const k = [...c.src.keys()].sort((x, y) => PICK_W[y] - PICK_W[x])[0];
+    if ((per[k] = (per[k] || 0) + 1) <= 2) out.push(c);
+    if (out.length === 6) break;
+  }
+  return { list: out, N };
+}
+function backInfo(B) {
+  let l3 = 0, exp3 = 0, t2 = 0, last = null;
+  for (const r of DATA) {
+    exp3 += r.tl.length / 1000;
+    if (r.tl.includes(B)) { l3++; if (!last || r.d > last) last = r.d; }
+    if (r.t === B.slice(1)) t2++;
+  }
+  return { l3, exp3, t2, exp2: DATA.length / 100, last };
+}
+function renderPick() {
+  const B = [0, 1, 2].map(i => $("pick-" + i).value).join("");
+  const out = $("pick-out");
+  if (!/^\d{3}$/.test(B)) { out.innerHTML = `<p class="note">พิมพ์เลขท้ายให้ครบ 3 หลัก เช่น 485</p>`; return; }
+  const { list, N } = pickFronts(B), bi = backInfo(B);
+  out.innerHTML = `<p class="callout-sm"><strong>ข้อมูลเลขท้าย ${B}:</strong> ออกเป็นเลขท้าย 3 ตัว ${bi.l3} ครั้งใน ${DATA.length} งวด
+      (เลขทั่วไปเฉลี่ย ≈ ${bi.exp3.toFixed(1)} ครั้ง)${bi.last ? ` ครั้งล่าสุด ${fmt(bi.last, true)}` : ""} ·
+      เลขท้าย 2 ตัว ${B.slice(1)} ออก ${bi.t2} ครั้ง (เฉลี่ย ≈ ${bi.exp2.toFixed(1)} ครั้ง)</p>
+    <div class="pickcards">${list.map((c, i) => {
+      const lines = [];
+      for (const [, texts] of c.src) {
+        texts.slice(0, 3).forEach(t => lines.push(esc(t)));
+        if (texts.length > 3) lines.push(`และอีก ${texts.length - 3} งวด`);
+      }
+      return `<article class="pickcard${i ? "" : " first"}">
+        <div class="num6">${c.s}<span>${B}</span></div>
+        <div class="tags">${[...c.src.keys()].map(k => `<span class="badge">${PICK_SRC[k]}</span>`).join("")}</div>
+        <ul><li><strong>ออกเป็นเลขหน้า 3 ตัว ${c.n} ครั้งใน ${N} งวด</strong>${c.last ? ` · ล่าสุด ${fmt(c.last, true)}` : " · ยังไม่เคยออก"}</li>
+          ${lines.map(t => `<li>${t}</li>`).join("")}</ul>
+        <button type="button" class="more" data-n="${c.s}${B}">ตรวจเลข ${c.s}${B} ย้อนหลัง</button>
+      </article>`;
+    }).join("")}</div>
+    <p class="note">เรียงตามน้ำหนักเหตุผล: เคยออกคู่กับเลขท้ายนี้ = 3, กลับเลข = 2, เหตุผลทั่วไป = 1 แล้วตามจำนวนครั้งที่เคยออกเป็นเลขหน้า โดยแสดงเหตุผลแต่ละแบบไม่เกิน 2 เลข เลขหน้าและเลขท้ายจับรางวัลแยกกัน
+      ทุกเลขหน้า 3 ตัวมีโอกาสถูกเท่ากัน ประมาณ 0.2% ต่องวด (ออก 2 เลขจาก 1,000 เลข) เหตุผลทั้งหมดมาจากผลในอดีต ไม่ได้ทำให้โอกาสงวดนี้สูงขึ้น</p>`;
+}
+{
+  $("pick-date").textContent = `งวดวันที่ ${fmt(NEXT, true)}`;
+  const boxes = [0, 1, 2].map(i => $("pick-" + i));
+  const fillFrom = (start, text) => {
+    const digits = text.replace(/\D/g, "").slice(0, 3 - start);
+    [...digits].forEach((c, k) => { boxes[start + k].value = c; });
+    boxes[Math.min(2, start + digits.length)].focus();
+  };
+  boxes.forEach((box, i) => {
+    box.addEventListener("input", () => {
+      const d = box.value.replace(/\D/g, "");
+      if (d.length > 1) { box.value = ""; fillFrom(i, d); }
+      else { box.value = d; if (d && i < 2) boxes[i + 1].focus(); }
+      renderPick();
+    });
+    box.addEventListener("keydown", e => {
+      if (e.key === "Backspace" && !box.value && i > 0) { boxes[i - 1].value = ""; boxes[i - 1].focus(); e.preventDefault(); renderPick(); }
+      else if (e.key === "ArrowLeft" && i > 0) { boxes[i - 1].focus(); e.preventDefault(); }
+      else if (e.key === "ArrowRight" && i < 2) { boxes[i + 1].focus(); e.preventDefault(); }
+    });
+    box.addEventListener("focus", () => box.select());
+    box.addEventListener("paste", e => {
+      const t = (e.clipboardData || window.clipboardData)?.getData("text") || "";
+      if (!t) return;
+      e.preventDefault(); fillFrom(i, t); renderPick();
+    });
+  });
+  $("pick-clear").addEventListener("click", () => { boxes.forEach(b => { b.value = ""; }); boxes[0].focus(); renderPick(); });
+  $("pick-out").addEventListener("click", e => {
+    const b = e.target.closest("button[data-n]"); if (!b) return;
+    [...b.dataset.n].forEach((c, i) => { $("mynum-" + i).value = c; });
+    renderCheck();
+    $("check").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  renderPick();
+}
 </script>
